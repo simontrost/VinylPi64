@@ -1,6 +1,10 @@
+#[cfg(target_os = "linux")]
 use crate::config::Audio;
-use anyhow::{Context, Result, bail};
+#[cfg(target_os = "linux")]
+use anyhow::Context;
+use anyhow::{Result, bail};
 use serde_json::Value;
+#[cfg(target_os = "linux")]
 use tokio_util::sync::CancellationToken;
 
 pub fn dbfs(samples: &[i16]) -> f64 {
@@ -79,6 +83,7 @@ pub fn devices() -> Result<Vec<Value>> {
 /// ALSA exposes both plugin names and human-readable hardware descriptions.
 /// A legacy substring ("USB AUDIO") must match the description too, while a
 /// value selected in Settings ("plughw:CARD=…") should be matched exactly.
+#[cfg(any(target_os = "linux", test))]
 fn select_input(configured: &str, list: &[Value]) -> Result<String> {
     let entries = list.iter().filter_map(|d| {
         Some((d["name"].as_str()?, d["label"].as_str().unwrap_or("")))
@@ -117,7 +122,7 @@ fn select_input(configured: &str, list: &[Value]) -> Result<String> {
         return Ok((*name).to_owned());
     }
     let available = entries.iter().take(12).map(|(name, label)| format!("{name} ({label})")).collect::<Vec<_>>().join(", ");
-    anyhow::bail!("Configured USB input not found: '{configured}'. ALSA inputs: [{}]. Select an available device in Settings > Audio or disable auto-wake when no turntable is attached.", available)
+    anyhow::bail!("Configured USB input not found: '{configured}'. ALSA inputs: [{}]. Select an available device in Settings > Audio or disable auto-wake and Pickup usage when no turntable is attached.", available)
 }
 
 // Do not open a second ALSA capture endpoint while an interrupted blocking
@@ -141,15 +146,28 @@ fn prepare_capture_pcm(pcm: &alsa::pcm::PCM) -> Result<()> {
     pcm.prepare().context("Preparing ALSA USB capture")
 }
 
-/// Continuous, single-stream wake monitor, equivalent to Python's
-/// sounddevice.RawInputStream. Never reconfigure USB alternate interfaces
-/// between the 0.5s wake windows. This runs in one blocking worker and ends
-/// when the source changes or its cancellation token is set.
+/// Single hardware owner. Publish half-second raw PCM blocks for the level
+/// monitor and recognition. A sequence gap marks missing or recovered audio.
+#[derive(Debug)]
+pub(crate) struct AudioFrame {
+    pub sequence: u64,
+    pub rate: u32,
+    pub channels: usize,
+    pub samples: Vec<i16>,
+    pub level: f64,
+}
+impl AudioFrame {
+    #[cfg(target_os = "linux")]
+    pub fn seconds(&self) -> f64 {
+        self.samples.len() as f64 / self.channels as f64 / self.rate as f64
+    }
+}
+
 #[cfg(target_os = "linux")]
-pub fn monitor(
+pub(crate) fn monitor(
     cfg: &Audio,
     cancel: &CancellationToken,
-    output: tokio::sync::mpsc::Sender<Result<f64, String>>,
+    output: tokio::sync::mpsc::Sender<AudioFrame>,
 ) -> Result<()> {
     use alsa::{Direction, ValueOr, pcm::{Access, Format, HwParams, PCM}};
     use tokio::sync::mpsc::error::TrySendError;
@@ -158,14 +176,14 @@ pub fn monitor(
     if cancel.is_cancelled() { return Ok(()); }
     let name = select_input(&cfg.device_name_contains, &devices()?)?;
     let pcm = PCM::new(&name, Direction::Capture, true)
-        .with_context(|| format!("Opening ALSA auto-wake input '{name}'"))?;
+        .with_context(|| format!("Opening ALSA capture input '{name}'"))?;
     {
-        let hw = HwParams::any(&pcm).context("Querying ALSA wake hardware params")?;
+        let hw = HwParams::any(&pcm).context("Querying ALSA capture hardware params")?;
         hw.set_channels(cfg.channels as u32)?;
         hw.set_rate(cfg.sample_rate as u32, ValueOr::Nearest)?;
         hw.set_format(Format::s16())?;
         hw.set_access(Access::RWInterleaved)?;
-        pcm.hw_params(&hw).context("Configuring ALSA wake input")?;
+        pcm.hw_params(&hw).context("Configuring ALSA capture input")?;
     }
     let rate = pcm.hw_params_current()?.get_rate()?;
     let channels = cfg.channels as usize;
@@ -174,8 +192,9 @@ pub fn monitor(
     let io = pcm.io_i16()?;
     prepare_capture_pcm(&pcm)?;
     let mut consecutive_recoveries = 0u32;
-    tracing::debug!(device=%name, rate, channels, "Continuous Vinyl auto-wake stream started");
+    tracing::debug!(device=%name, rate, channels, "Continuous Vinyl audio stream started");
 
+    let mut sequence = 0u64;
     loop {
         if cancel.is_cancelled() || output.is_closed() { break; }
         let mut offset = 0usize;
@@ -185,7 +204,7 @@ pub fn monitor(
         while offset < data.len() {
             if cancel.is_cancelled() || output.is_closed() { return Ok(()); }
             if std::time::Instant::now() > deadline {
-                bail!("Continuous ALSA wake read timed out");
+                bail!("Continuous ALSA audio read timed out");
             }
             match io.readi(&mut data[offset..]) {
                 Ok(n) => {
@@ -199,87 +218,30 @@ pub fn monitor(
                 Err(e) => {
                     consecutive_recoveries += 1;
                     if consecutive_recoveries > 3 {
-                        bail!("USB auto-wake capture could not recover after 3 consecutive ALSA errors: {e}");
+                        bail!("USB audio capture could not recover after 3 consecutive ALSA errors: {e}");
                     }
-                    pcm.try_recover(e, false).context("Recovering wake stream read")?;
+                    pcm.try_recover(e, false).context("Recovering audio stream read")?;
+                    // Never join samples from before and after a discontinuity.
+                    offset = 0;
+                    sequence += 1;
                     std::thread::sleep(std::time::Duration::from_millis(40));
                 }
             }
         }
-        match output.try_send(Ok(dbfs(&data))) {
+        let frame = AudioFrame {
+            sequence, rate, channels, level: dbfs(&data), samples: data.clone(),
+        };
+        sequence += 1;
+        match output.try_send(frame) {
             Ok(()) => (),
-            Err(TrySendError::Full(_)) => (), // No buffering buildup during transitions.
+            Err(TrySendError::Full(_)) => (), // Bounded queue; the next sequence marks the gap.
             Err(TrySendError::Closed(_)) => break,
         }
     }
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
-pub fn capture(cfg: &Audio, seconds: f64, cancel: &CancellationToken, wav_path: &str) -> Result<Vec<i16>> {
-    use alsa::{
-        Direction, ValueOr,
-        pcm::{Access, Format, HwParams, PCM},
-    };
-    let _lock = capture_lock()?;
-    if cancel.is_cancelled() { bail!("Audio capture cancelled"); }
-    let name = select_input(&cfg.device_name_contains, &devices()?)?;
-    let pcm = PCM::new(&name, Direction::Capture, true)
-        .with_context(|| format!("Opening ALSA input '{name}'"))?;
-    {
-        let hw = HwParams::any(&pcm)?;
-        hw.set_channels(cfg.channels as u32)?;
-        hw.set_rate(cfg.sample_rate as u32, ValueOr::Nearest)?;
-        hw.set_format(Format::s16())?;
-        hw.set_access(Access::RWInterleaved)?;
-        pcm.hw_params(&hw).context("Configuring ALSA capture hardware parameters")?;
-    }
-    let rate = pcm.hw_params_current()?.get_rate()?;
-    let channels = cfg.channels as usize;
-    let count = (seconds * rate as f64) as usize * channels;
-    let mut data = vec![0i16; count];
-    let io = pcm.io_i16()?;
-    prepare_capture_pcm(&pcm)?;
-    let mut consecutive_recoveries = 0u32;
-    let mut offset = 0;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs_f64(seconds + 5.);
-    while offset < count {
-        if cancel.is_cancelled() {
-            bail!("Audio capture cancelled")
-        };
-        if std::time::Instant::now() > deadline {
-            bail!("USB capture timed out")
-        };
-        match io.readi(&mut data[offset..]) {
-            Ok(n) => {
-                offset += n * channels;
-                if n > 0 { consecutive_recoveries = 0; }
-                else { std::thread::sleep(std::time::Duration::from_millis(10)); }
-            }
-            Err(e) if e.errno() == 11 => std::thread::sleep(std::time::Duration::from_millis(10)),
-            Err(e) => {
-                consecutive_recoveries += 1;
-                if consecutive_recoveries > 3 {
-                    bail!("USB capture could not recover after 3 consecutive ALSA errors: {e}");
-                }
-                pcm.try_recover(e, false).context("Recovering ALSA capture read")?;
-                std::thread::sleep(std::time::Duration::from_millis(40));
-            }
-        }
-    }
-    if !wav_path.is_empty()
-        && let Err(error) = write_debug_wav(wav_path, &data, rate, channels as u16)
-    {
-        tracing::warn!(%error, "Unable to write debug WAV");
-    }
-    Ok(mono_16k(&data, rate, channels))
-}
-#[cfg(not(target_os = "linux"))]
-pub fn capture(_cfg: &Audio, _seconds: f64, _cancel: &CancellationToken, _wav_path: &str) -> Result<Vec<i16>> {
-    bail!("Audio capture is supported on Linux/ALSA only")
-}
-
-fn write_debug_wav(path: &str, samples: &[i16], rate: u32, channels: u16) -> Result<()> {
+pub(crate) fn write_debug_wav(path: &str, samples: &[i16], rate: u32, channels: u16) -> Result<()> {
     let path = std::path::Path::new(path);
     if let Some(parent) = path.parent() && !parent.as_os_str().is_empty() {
         std::fs::create_dir_all(parent)?;

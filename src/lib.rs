@@ -1,5 +1,6 @@
 pub mod api;
 pub mod audio;
+mod audio_service;
 pub mod config;
 mod config_types;
 pub mod db;

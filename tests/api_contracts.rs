@@ -16,6 +16,7 @@ async fn app() -> (tempfile::TempDir, Arc<App>) {
     // Tests must not probe local USB devices or accidentally trigger auto-wake.
     let mut config = Config::default();
     config.behavior.vinyl_auto_wake_enabled = false;
+    config.audio.pickup_usage.enabled = false;
     std::fs::write(tmp.path().join("config.json"), serde_json::to_vec(&config).unwrap()).unwrap();
     let app = App::new(root, tmp.path().to_owned(), 5000).unwrap();
     (tmp, app)
