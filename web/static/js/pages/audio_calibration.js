@@ -112,24 +112,33 @@
             if (lower < upper) {
                 out.runoutMin = lower;
                 out.runoutMax = upper;
-                out.vinylAutoWakeThreshold = round(data.groove.smoothHigh + upperGap * .65, -100);
-                // Sleep only after the needle is lifted; the run-out detector
-                // separately holds the side-flip screen while contact continues.
-                out.vinylAudioSleepThreshold = lower;
             } else warnings.push("Run-out thresholds outside supported input range; kept unchanged.");
-        } else warnings.push("Run-out / music: level ranges overlap or are too close. Run-out and standby thresholds kept unchanged. Try a longer or more representative record.");
+        } else warnings.push("Run-out / music: level ranges overlap or are too close. Run-out thresholds kept unchanged. Try a longer or more representative record.");
+        // Standby is a POWER-state detector, not a music/contact detector.
+        // Match the continuous, unsmoothed 0.5-second RMS readings in the engine.
+        if (data.off) {
+            const gap = data.idle.low - data.off.high;
+            if (gap >= 4) {
+                const wake = round(data.off.high + gap * .65, -100);
+                const sleep = round(data.off.high + gap * .35);
+                if (data.off.high < sleep && sleep < wake && wake < data.idle.low) {
+                    out.vinylAutoWakeThreshold = wake;
+                    out.vinylAudioSleepThreshold = sleep;
+                } else warnings.push("Power: thresholds outside the supported range. Wake and sleep kept unchanged.");
+            } else warnings.push("Power: powered-off and powered-on levels overlap. Wake and sleep kept unchanged.");
+        } else warnings.push("Power-off measurement skipped. Wake and sleep kept unchanged; measure both power states to calibrate standby.");
         return { out, warnings };
     }
     function renderResults() {
         byId("calibrationStep").textContent = "Review thresholds · step 6 of 6";
-        byId("calibrationInstructions").textContent = "Results are estimates from this record, not a guarantee of correct classification. Apply fills the settings fields; use Save Settings to persist them. Feature toggles and confirmation times are not changed.";
+        byId("calibrationInstructions").textContent = "Power thresholds distinguish switched-off from switched-on with the stylus lifted; pickup and groove thresholds are independent. Results are estimates, not a guarantee of correct classification. Apply fills the settings fields; use Save Settings to persist them. Feature toggles and confirmation times are not changed.";
         for (const [key, values] of Object.entries(measurements)) {
             appendText("p", `${steps.find(s => s.key === key).title}: median ${values.median.toFixed(1)} dBFS · P5–P95 ${values.low.toFixed(1)} to ${values.high.toFixed(1)} dBFS`);
         }
         const { out, warnings } = recommend(measurements);
         recommendations = out;
         for (const warning of warnings) appendText("p", warning, "calibration-warning");
-        const labels = { pickupStartThreshold: "Pickup start", pickupStopThreshold: "Pickup stop", runoutMin: "Run-out lower", runoutMax: "Run-out upper / music", vinylAutoWakeThreshold: "Auto wake", vinylAudioSleepThreshold: "Audio sleep" };
+        const labels = { pickupStartThreshold: "Pickup start", pickupStopThreshold: "Pickup stop", runoutMin: "Run-out lower", runoutMax: "Run-out upper / music", vinylAutoWakeThreshold: "Power-on wake", vinylAudioSleepThreshold: "Power-off sleep" };
         const list = document.createElement("dl");
         for (const [key, value] of Object.entries(out)) {
             const dt = document.createElement("dt");

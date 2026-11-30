@@ -102,10 +102,8 @@ pub struct Spotify {
 pub struct Discogs {
     pub enabled: bool,
     pub username: String,
-    pub prefer_collection: bool,
     pub cover_source: String,
     pub sequence_matching: bool,
-    pub infer_unrecognized_next: bool,
     pub vinyl_only: bool,
     pub min_match_confidence: f64,
     #[serde(flatten)]
@@ -148,6 +146,7 @@ pub struct Behavior {
     pub stats_min_consecutive: f64,
     pub predictive_recognition_enabled: bool,
     pub prediction_count_stats: bool,
+    pub prediction_multiple: bool,
     pub prediction_min_failures: f64,
     pub runout_enabled: bool,
     pub runout_min_dbfs: f64,

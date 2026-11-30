@@ -28,6 +28,7 @@ enum EngineEvent {
     ConfigChanged,
     CalibrationChanged,
     Runout(bool),
+    PowerOff,
     Observation(Box<Result<Observation>>),
 }
 pub struct ModeCommand {
@@ -369,13 +370,7 @@ impl Wake {
             } else {
                 self.below = 0.;
             }
-            if cfg.audio.pickup_usage.start_threshold_dbfs >= threshold + 3.
-                && level >= cfg.audio.pickup_usage.start_threshold_dbfs
-            {
-                self.above += seconds
-            } else {
-                self.above = 0.
-            };
+            self.above = 0.;
         } else if level >= threshold {
             self.above += seconds
         } else {
@@ -460,7 +455,12 @@ impl Engine {
         // starts. Do not wait for the recognition-failure threshold.
         // Fallback(false) is intentionally independent of fallback.enabled:
         // that setting only governs the later failure-triggered fallback.
-        s.display.show(Content::Fallback(false));
+        // Do not queue a transient fallback ahead of the power-off automation.
+        if mode != Mode::Off || cfg.pixoo_automations.off_action == "none"
+            || (cfg.pixoo_automations.off_action == "community_gif" && cfg.pixoo_automations.stop_gif_file_id.is_empty())
+        {
+            s.display.show(Content::Fallback(false));
+        }
         if mode != Mode::Off {
             if cfg.fallback.image_path.is_empty() {
                 s.db.log("WARNING", "Pixoo startup fallback image is not configured");
@@ -514,7 +514,6 @@ impl Engine {
         let mut resume: Option<PlaybackResume> = None;
         let mut last: Option<Track> = None;
         let mut failures = 0usize;
-        let mut silence = 0.;
         let mut wake = Wake {
             armed: true,
             ..Default::default()
@@ -525,6 +524,9 @@ impl Engine {
         let mut calibration_rx = audio_service.calibration.subscribe();
         let mut anchor: Option<Anchor> = None;
         let mut predicted: Option<Prediction> = None;
+        // When multi-track mode advances, keep the recent guess available for
+        // a real match that arrives late (e.g. a slightly inaccurate duration).
+        let mut recent_predictions: Vec<Prediction> = Vec::new();
         let mut runout_shown = false;
         let audio_cancel = cancel.child_token();
         let _audio_guard = audio_cancel.clone().drop_guard();
@@ -542,6 +544,8 @@ impl Engine {
             let cfg = s.config.get();
             let snapshot = audio_service.snapshot();
             let calibrating = calibration_rx.borrow_and_update().is_some();
+            let sleep_allowed = mode == Mode::Vinyl && cfg.behavior.vinyl_audio_sleep_enabled
+                && (!manual || !cfg.behavior.vinyl_manual_shutdown_only) && !calibrating;
             if anchor.as_ref().is_some_and(|a| !a.same_track(&a.track, snapshot)) {
                 anchor = None;
             }
@@ -560,6 +564,12 @@ impl Engine {
                 display_fallback = true;
             }
             if predicted.as_ref().is_some_and(|p| !p.same_session(snapshot)) { predicted = None; }
+            recent_predictions.retain(|p| p.confirmable(snapshot, Instant::now()));
+            if (!cfg.behavior.predictive_recognition_enabled || !cfg.behavior.prediction_multiple || !cfg.discogs.enabled)
+                && let Some(p) = predicted.as_mut()
+            {
+                p.chain_allowed = false;
+            }
             let seconds = if mode == Mode::Off {
                 0.5
             } else if cfg.audio.adaptive_sample.enabled && failures > 0 {
@@ -624,14 +634,21 @@ impl Engine {
                 command = commands.recv() => EngineEvent::Command(command),
                 _ = config_rx.changed() => EngineEvent::ConfigChanged,
                 _ = calibration_rx.changed() => EngineEvent::CalibrationChanged,
-                result = analysis_rx.wait_for(|x| (x.state == AudioState::Runout) != runout_shown), if mode == Mode::Vinyl && cfg.behavior.runout_enabled && !calibrating => {
-                    EngineEvent::Runout(result.is_ok_and(|s| s.state == AudioState::Runout))
+                result = analysis_rx.wait_for(|x| (sleep_allowed && x.power_off_for(&cfg.behavior))
+                    || (cfg.behavior.runout_enabled && (x.state == AudioState::Runout) != runout_shown)), if mode == Mode::Vinyl && !calibrating && (sleep_allowed || cfg.behavior.runout_enabled) => {
+                    match result {
+                        Ok(state) if sleep_allowed && state.power_off_for(&cfg.behavior) => EngineEvent::PowerOff,
+                        Ok(state) => EngineEvent::Runout(state.state == AudioState::Runout),
+                        Err(_) => EngineEvent::Stop,
+                    }
                 },
                 result = operation => EngineEvent::Observation(Box::new(result)),
             };
             match event {
                 EngineEvent::Stop => break,
                 EngineEvent::ConfigChanged => {
+                    wake.above = 0.;
+                    wake.below = 0.;
                     // Re-evaluate wake enable/device settings immediately.
                     if !s.config.get().behavior.runout_enabled && runout_shown {
                         runout_shown = false;
@@ -646,7 +663,29 @@ impl Engine {
                 EngineEvent::CalibrationChanged => {
                     anchor = None;
                     predicted = None;
+                    recent_predictions.clear();
                     wake = Wake { armed: true, ..Default::default() };
+                    next = tokio::time::Instant::now();
+                }
+                EngineEvent::PowerOff => {
+                    s.db.log("INFO", "Vinyl auto sleep: turntable power-off level confirmed");
+                    if let Err(e) = self.change(Mode::Off, &s).await {
+                        s.db.log("WARNING", &format!("Unable to enter standby: {e}"));
+                        // Avoid an immediate retry loop if the status DB is unavailable.
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                    } else {
+                        wake = Wake { armed: true, ..Default::default() };
+                        confirmation = Confirmation::default();
+                        resume = None;
+                        last = None;
+                        anchor = None;
+                        predicted = None;
+                        recent_predictions.clear();
+                        runout_shown = false;
+                        failures = 0;
+                        manual = false;
+                        display_fallback = true;
+                    }
                     next = tokio::time::Instant::now();
                 }
                 EngineEvent::Runout(active) => {
@@ -661,8 +700,8 @@ impl Engine {
                         display_fallback = true;
                         anchor = None;
                         predicted = None;
+                        recent_predictions.clear();
                         failures = 0;
-                        silence = 0.;
                         confirmation.failure();
                         let mut v = self.status.borrow().clone();
                         v["is_playing"] = json!(false);
@@ -680,6 +719,9 @@ impl Engine {
                         v["runout_detected"] = json!(false);
                         v["side_flip_prompt_active"] = json!(false);
                         self.status.send_replace(v);
+                        // Restore readiness while the next record/track is identified.
+                        s.display.show(Content::Fallback(false));
+                        display_fallback = true;
                     }
                     next = tokio::time::Instant::now();
                 }
@@ -699,9 +741,9 @@ impl Engine {
                         last = None;
                         anchor = None;
                         predicted = None;
+                        recent_predictions.clear();
                         runout_shown = false;
                         failures = 0;
-                        silence = 0.;
                         manual = command.mode == Mode::Vinyl;
                         display_fallback = true;
                         spotify_previous = None;
@@ -766,34 +808,33 @@ impl Engine {
                                 // or prediction may overwrite it while the groove continues.
                                 continue;
                             }
-                            if let Some(level) = level {
-                                if mode == Mode::Off {
-                                    if calibrating || audio_service.calibration.borrow().is_some() || (cfg.behavior.runout_enabled && snapshot.state == AudioState::Runout) { continue; }
-                                    if wake.observe(level, seconds, &cfg)
-                                        && self.change(Mode::Vinyl, &s).await.is_ok()
-                                    {
-                                        manual = false;
-                                        resume = PlaybackResume::from_db(&s.db, Mode::Vinyl).unwrap_or_else(|e| {
-                                            s.db.log("WARNING", &format!("Unable to restore playback continuity: {e}"));
-                                            None
-                                        });
-                                        confirmation = Confirmation::default();
-                                        failures = 0;
-                                        silence = 0.;
-                                    }
-                                    continue;
+                            if mode == Mode::Off && let Some(level) = level {
+                                if calibrating || audio_service.calibration.borrow().is_some() { continue; }
+                                if wake.observe(level, seconds, &cfg)
+                                    && self.change(Mode::Vinyl, &s).await.is_ok()
+                                {
+                                    manual = false;
+                                    resume = PlaybackResume::from_db(&s.db, Mode::Vinyl).unwrap_or_else(|e| {
+                                        s.db.log("WARNING", &format!("Unable to restore playback continuity: {e}"));
+                                        None
+                                    });
+                                    confirmation = Confirmation::default();
+                                    failures = 0;
+                                    display_fallback = true;
+                                    last = None;
+                                    anchor = None;
+                                    predicted = None;
+                                    recent_predictions.clear();
+                                    runout_shown = false;
+                                    next = tokio::time::Instant::now();
                                 }
-                                if level < cfg.behavior.vinyl_audio_sleep_threshold_dbfs {
-                                    silence += seconds
-                                } else {
-                                    silence = 0.
-                                };
+                                continue;
                             }
                             if let Some(t) = track {
                                 failures = 0;
                                 let id = t.identity();
                                 let was_predicted = predicted.as_ref().is_some_and(|p| p.visible);
-                                if let Some(p) = predicted.as_mut() { p.visible = false; }
+                                if let Some(p) = predicted.as_mut() { p.visible = false; p.chain_allowed = false; }
                                 let changed = was_predicted || last.as_ref().is_none_or(|old| old.identity() != id);
                                 // Do not discard the restart guard because
                                 // of one stray Shazam match. A *different* song
@@ -854,8 +895,9 @@ impl Engine {
                                 }
                                 if count {
                                     s.db.log("INFO", &format!("Play confirmed: {} – {} [{}]{}", t.artist, t.title, mode.as_str(), if new_album { "; album session recorded" } else { "" }));
-                                    let matching_prediction = predicted.as_ref().filter(|p| mode == Mode::Vinyl
+                                    let matching_prediction = predicted.iter().chain(recent_predictions.iter()).find(|p| mode == Mode::Vinyl
                                         && p.matches(&t, snapshot, Instant::now()));
+                                    let matching_id = matching_prediction.map(|p| p.event_id);
                                     let missing_predicted_duration = matching_prediction.is_some_and(|p| p.track.duration_ms.is_none() && p.track.key(mode) == t.key(mode));
                                     let recorded = if let Some(p) = matching_prediction {
                                         s.db.confirm_prediction(&t, new_album, p.event_id)
@@ -868,7 +910,12 @@ impl Engine {
                                             confirmation = before_confirmation;
                                         }
                                         Ok(new_count) => {
-                                            predicted = None;
+                                            if let Some(p) = predicted.take()
+                                                && Some(p.event_id) != matching_id && p.confirmable(snapshot, Instant::now())
+                                            {
+                                                recent_predictions.push(p);
+                                            }
+                                            recent_predictions.retain(|p| Some(p.event_id) != matching_id);
                                             if (new_count || missing_predicted_duration) && mode == Mode::Vinyl
                                                 && let Some(duration) = t.duration_ms
                                                 && let Err(e) = s.db.seconds(mode, Some(&t.key(mode)), duration as f64 / 1000., false)
@@ -975,11 +1022,21 @@ impl Engine {
                                         // its conservative expiry or a real Shazam match.
                                         continue;
                                     }
-                                    if failures >= cfg.behavior.prediction_min_failures as usize
-                                        && let Some(a) = anchor.as_mut().filter(|a| a.eligible(snapshot, now))
+                                    let predecessor = if failures < cfg.behavior.prediction_min_failures as usize {
+                                        None
+                                    } else if cfg.behavior.prediction_multiple
+                                        && let Some(p) = predicted.as_mut().filter(|p| p.can_advance(snapshot, now))
                                     {
+                                        p.chain_allowed = false;
+                                        Some(p.track.clone())
+                                    } else if let Some(a) = anchor.as_mut().filter(|a| a.eligible(snapshot, now)) {
                                         a.used = true;
-                                        match s.discogs.predicted_next(&a.track) {
+                                        Some(a.track.clone())
+                                    } else {
+                                        None
+                                    };
+                                    if let Some(previous) = predecessor {
+                                        match s.discogs.predicted_next(&previous) {
                                             Ok(Some(t)) => match s.db.record_prediction(&t, cfg.behavior.prediction_count_stats) {
                                                 Ok(event_id) => {
                                                     if cfg.behavior.prediction_count_stats
@@ -997,7 +1054,12 @@ impl Engine {
                                                     s.display.show(Content::Track(Box::new(t.clone())));
                                                     display_fallback = false;
                                                     s.db.log("INFO", &format!("Predicted collection track: {} – {}", t.artist, t.title));
-                                                    predicted = Some(Prediction::new(t, event_id, snapshot, now));
+                                                    if let Some(p) = predicted.replace(Prediction::new(t, event_id, snapshot, now))
+                                                        && p.confirmable(snapshot, now)
+                                                    {
+                                                        recent_predictions.push(p);
+                                                    }
+                                                    failures = 0;
                                                     continue;
                                                 }
                                                 Err(e) => s.db.log("ERROR", &format!("Prediction history write failed: {e}")),
@@ -1026,23 +1088,12 @@ impl Engine {
                                         display_fallback = true;
                                     }
                                 }
-                                let sleep = if mode == Mode::Spotify {
-                                    cfg.spotify.auto_sleep_enabled
-                                        && failures >= cfg.spotify.auto_sleep_iterations as usize
-                                } else {
-                                    (!manual || !cfg.behavior.vinyl_manual_shutdown_only)
-                                        && !(cfg.behavior.runout_enabled && (snapshot.state == AudioState::Quiet
-                                            || (snapshot.state == AudioState::Unknown && level.is_some_and(|db| db >= cfg.behavior.runout_min_dbfs))))
-                                        && ((cfg.behavior.vinyl_audio_sleep_enabled
-                                            && silence
-                                                >= cfg.behavior.vinyl_audio_sleep_confirm_seconds)
-                                            || (cfg.behavior.vinyl_auto_sleep_enabled
-                                                && failures
-                                                    >= cfg.behavior.vinyl_auto_sleep_iterations
-                                                        as usize))
-                                };
+                                // Vinyl standby is driven exclusively by confirmed power-off
+                                // audio levels, never by unsuccessful recognition attempts.
+                                let sleep = mode == Mode::Spotify && cfg.spotify.auto_sleep_enabled
+                                    && failures >= cfg.spotify.auto_sleep_iterations as usize;
                                 if sleep {
-                                    s.db.log("INFO", &format!("{} auto sleep: recognition/silence threshold reached",mode.as_str()));
+                                    s.db.log("INFO", &format!("{} auto sleep: playback inactivity threshold reached",mode.as_str()));
                                     let _ = self.change(Mode::Off, &s).await;
                                     wake = Wake::default();
                                     confirmation = Confirmation::default();
@@ -1050,6 +1101,7 @@ impl Engine {
                                     last = None;
                                     anchor = None;
                                     predicted = None;
+                                    recent_predictions.clear();
                                     runout_shown = false;
                                 } else {
                                     let mut v = self.status.borrow().clone();
@@ -1372,6 +1424,16 @@ mod tests {
         let mut replay = Confirmation::default();
         assert!(!guard.resume(&resumed, Mode::Spotify, now, &mut replay));
         assert!(replay.observe(&resumed, 1).0);
+    }
+    #[test]
+    fn wake_accepts_power_on_without_stylus_contact() {
+        let mut cfg = Config::default();
+        cfg.behavior.vinyl_auto_wake_threshold_dbfs = -75.;
+        cfg.behavior.vinyl_auto_wake_confirm_seconds = 3.;
+        let mut w = Wake { armed: true, ..Default::default() };
+        for _ in 0..10 { assert!(!w.observe(-90., 0.5, &cfg)); }
+        for _ in 0..5 { assert!(!w.observe(-65., 0.5, &cfg)); }
+        assert!(w.observe(-65., 0.5, &cfg));
     }
     #[test]
     fn wake_requires_sustained_signal_and_rearms() {

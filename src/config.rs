@@ -57,6 +57,8 @@ impl Config {
         if let Some(d) = value.get_mut("discogs").and_then(Value::as_object_mut) {
             d.remove("token");
             d.remove("token_configured");
+            d.remove("prefer_collection");
+            d.remove("infer_unrecognized_next");
         }
         let mut defaults = serde_json::to_value(Self::default())?;
         merge(&mut defaults, value);

@@ -349,7 +349,7 @@ function syncDependentSettingStates() {
     syncPixooOffAction();
     setDependentState("vinylAutoWakeEnabled", "vinyl-auto-wake-details");
     setDependentState("vinylAudioSleepEnabled", "vinyl-audio-sleep-details");
-    setDependentState("vinylAutoSleepEnabled", "vinyl-auto-sleep-details");
+    setDependentState("predictionEnabled", "prediction-details");
     setDependentState("spotifyAutoSleepEnabled", "spotify-auto-sleep-details");
     setDependentState("pickupUsageEnabled", "pickup-usage-details");
 }
@@ -1211,7 +1211,7 @@ document.addEventListener("DOMContentLoaded", () => {
     "discogsEnabled",
     "vinylAutoWakeEnabled",
     "vinylAudioSleepEnabled",
-    "vinylAutoSleepEnabled",
+    "predictionEnabled",
     "spotifyAutoSleepEnabled",
     "pickupUsageEnabled",
   ].forEach((id) => {
@@ -1446,12 +1446,12 @@ async function loadConfig() {
 
     // DISCOGS
     document.getElementById("discogsEnabled").checked = !!discogs.enabled;
-    document.getElementById("discogsPreferCollection").checked = discogs.prefer_collection !== false;
     const preferredCover = discogs.cover_source === "discogs" ? "discogs" : "shazam";
     document.querySelector(`input[name="discogsCoverSource"][value="${preferredCover}"]`).checked = true;
     document.getElementById("discogsSequenceMatching").checked = discogs.sequence_matching !== false;
-    document.getElementById("discogsInferNext").checked = behavior.predictive_recognition_enabled === true;
+    document.getElementById("predictionEnabled").checked = behavior.predictive_recognition_enabled === true;
     document.getElementById("predictionCountStats").checked = behavior.prediction_count_stats === true;
+    document.getElementById("predictionMode").value = behavior.prediction_multiple === true ? "multiple" : "single";
     document.getElementById("predictionMinFailures").value = behavior.prediction_min_failures ?? 2;
     document.getElementById("runoutEnabled").checked = behavior.runout_enabled === true;
     document.getElementById("runoutMin").value = behavior.runout_min_dbfs ?? -60;
@@ -1474,21 +1474,17 @@ async function loadConfig() {
     document.getElementById("vinylAutoWakeEnabled").checked =
         behavior.vinyl_auto_wake_enabled !== false;
     document.getElementById("vinylAutoWakeThreshold").value =
-        behavior.vinyl_auto_wake_threshold_dbfs ?? pickupUsage.start_threshold_dbfs ?? -48;
+        behavior.vinyl_auto_wake_threshold_dbfs ?? -75;
     document.getElementById("vinylAutoWakeConfirmSeconds").value =
         behavior.vinyl_auto_wake_confirm_seconds ?? 2;
     document.getElementById("vinylAudioSleepEnabled").checked =
         behavior.vinyl_audio_sleep_enabled !== false;
     document.getElementById("vinylAudioSleepThreshold").value =
-        behavior.vinyl_audio_sleep_threshold_dbfs ?? pickupUsage.stop_threshold_dbfs ?? -61;
+        behavior.vinyl_audio_sleep_threshold_dbfs ?? -80;
     document.getElementById("vinylAudioSleepConfirmSeconds").value =
         behavior.vinyl_audio_sleep_confirm_seconds ?? pickupUsage.stop_confirm_seconds ?? 30;
     document.getElementById("vinylManualShutdownOnly").checked =
         behavior.vinyl_manual_shutdown_only !== false;
-    document.getElementById("vinylAutoSleepEnabled").checked =
-        behavior.vinyl_auto_sleep_enabled !== false;
-    document.getElementById("vinylAutoSleepIterations").value =
-        behavior.vinyl_auto_sleep_iterations ?? Math.max(1, behavior.auto_sleep ?? 30);
     document.getElementById("shazamTimeout").value =
         shazam.timeout_seconds ?? 15;
 
@@ -1671,12 +1667,14 @@ document.getElementById("settings-form").addEventListener("submit", async (e) =>
 
     // DISCOGS
     discogs.enabled = document.getElementById("discogsEnabled").checked;
-    discogs.prefer_collection = document.getElementById("discogsPreferCollection").checked;
+    delete discogs.prefer_collection;
+    delete discogs.infer_unrecognized_next;
     discogs.cover_source = document.querySelector('input[name="discogsCoverSource"]:checked')?.value === "discogs"
         ? "discogs" : "shazam";
     discogs.sequence_matching = document.getElementById("discogsSequenceMatching").checked;
-    behavior.predictive_recognition_enabled = document.getElementById("discogsInferNext").checked;
+    behavior.predictive_recognition_enabled = document.getElementById("predictionEnabled").checked;
     behavior.prediction_count_stats = document.getElementById("predictionCountStats").checked;
+    behavior.prediction_multiple = document.getElementById("predictionMode").value === "multiple";
     behavior.prediction_min_failures = document.getElementById("predictionMinFailures").valueAsNumber;
     behavior.runout_enabled = document.getElementById("runoutEnabled").checked;
     behavior.runout_min_dbfs = document.getElementById("runoutMin").valueAsNumber;
@@ -1712,7 +1710,7 @@ document.getElementById("settings-form").addEventListener("submit", async (e) =>
         document.getElementById("vinylAutoWakeEnabled").checked;
     behavior.vinyl_auto_wake_threshold_dbfs = Math.min(
         -1,
-        Math.max(-100, parseFloat(document.getElementById("vinylAutoWakeThreshold").value) || -48),
+        Math.max(-100, parseFloat(document.getElementById("vinylAutoWakeThreshold").value) || -75),
     );
     behavior.vinyl_auto_wake_confirm_seconds = Math.min(
         30,
@@ -1722,7 +1720,7 @@ document.getElementById("settings-form").addEventListener("submit", async (e) =>
         document.getElementById("vinylAudioSleepEnabled").checked;
     behavior.vinyl_audio_sleep_threshold_dbfs = Math.min(
         -1,
-        Math.max(-120, parseFloat(document.getElementById("vinylAudioSleepThreshold").value) || -61),
+        Math.max(-120, parseFloat(document.getElementById("vinylAudioSleepThreshold").value) || -80),
     );
     behavior.vinyl_audio_sleep_confirm_seconds = Math.min(
         600,
@@ -1730,12 +1728,8 @@ document.getElementById("settings-form").addEventListener("submit", async (e) =>
     );
     behavior.vinyl_manual_shutdown_only =
         document.getElementById("vinylManualShutdownOnly").checked;
-    behavior.vinyl_auto_sleep_enabled =
-        document.getElementById("vinylAutoSleepEnabled").checked;
-    behavior.vinyl_auto_sleep_iterations = Math.max(
-        1,
-        parseInt(document.getElementById("vinylAutoSleepIterations").value, 10) || 30,
-    );
+    // Retain legacy config fields for compatibility; Vinyl failures never trigger sleep.
+    behavior.vinyl_auto_sleep_enabled = false;
     delete behavior.auto_sleep;
     shazam.timeout_seconds = Math.min(
         60,

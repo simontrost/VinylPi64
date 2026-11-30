@@ -13,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -410,6 +410,10 @@ pub struct Pixoo {
     pub cfg: Arc<ConfigStore>,
     gate: Mutex<()>,
     last_scan: Mutex<Option<Instant>>,
+    // Start conservatively: the Pixoo may still be playing an autonomous GIF
+    // from a previous server instance or a manual channel selection.
+    external_content: AtomicBool,
+    managed_revision: AtomicU64,
 }
 impl Pixoo {
     pub fn new(client: reqwest::Client, cfg: Arc<ConfigStore>) -> Self {
@@ -418,6 +422,8 @@ impl Pixoo {
             cfg,
             gate: Mutex::new(()),
             last_scan: Mutex::new(None),
+            external_content: AtomicBool::new(true),
+            managed_revision: AtomicU64::new(0),
         }
     }
     async fn post_at(&self, ip: &str, cmd: &Value, seconds: f64) -> Result<Value> {
@@ -478,7 +484,24 @@ impl Pixoo {
     }
     pub async fn command(&self, cmd: Value) -> Result<Value> {
         let _guard = self.gate.lock().await;
+        if matches!(cmd["Command"].as_str(), Some("Draw/SendRemote" | "Channel/SetIndex" | "Device/SysReboot" | "Device/PlayTFGif")) {
+            // Mark before sending: even a timed-out request may have reached the device.
+            self.external_content.store(true, Ordering::SeqCst);
+        }
         self.post(&cmd).await
+    }
+    /// Called only under the device gate. Leave the external player/channel
+    /// before sending managed content, and keep the marker until delivery succeeds.
+    async fn prepare_managed(&self, revision: u64, current: &AtomicU64) -> Result<bool> {
+        if current.load(Ordering::SeqCst) != revision { return Ok(false); }
+        if self.external_content.load(Ordering::SeqCst) {
+            self.post(&json!({"Command":"Channel/SetIndex","SelectIndex":3})).await?;
+        }
+        Ok(current.load(Ordering::SeqCst) == revision)
+    }
+    fn managed_delivered(&self, revision: u64) {
+        self.external_content.store(false, Ordering::SeqCst);
+        self.managed_revision.store(revision, Ordering::SeqCst);
     }
     /// A new display revision can arrive while a GIF command is waiting for
     /// the device lock. Never send that obsolete animation afterward.
@@ -489,24 +512,28 @@ impl Pixoo {
         current: &AtomicU64,
     ) -> Result<()> {
         let _guard = self.gate.lock().await;
-        if current.load(Ordering::SeqCst) != revision {
-            return Ok(());
-        }
+        if !self.prepare_managed(revision, current).await? { return Ok(()); }
         self.post(&cmd).await?;
+        self.managed_delivered(revision);
         Ok(())
     }
     async fn frame(&self, frame: &RgbImage, revision: u64, current: &AtomicU64) -> Result<()> {
         let _guard = self.gate.lock().await;
-        if current.load(Ordering::SeqCst) != revision {
-            return Ok(());
-        };
+        if !self.prepare_managed(revision, current).await? { return Ok(()); }
         let data = base64::engine::general_purpose::STANDARD.encode(frame.as_raw());
-        if self.cfg.get().divoom.auto_reset_gif_id {
+        // Reset on the first frame of a revision (including remote GIF takeover),
+        // even if per-frame resets are disabled for normal scrolling.
+        if self.external_content.load(Ordering::SeqCst)
+            || self.managed_revision.load(Ordering::SeqCst) != revision
+            || self.cfg.get().divoom.auto_reset_gif_id {
             self.post(&json!({"Command":"Draw/ResetHttpGifId"})).await?;
         }
+        if current.load(Ordering::SeqCst) != revision { return Ok(()); }
         let id = self.post(&json!({"Command":"Draw/GetHttpGifId"})).await?;
         let id = id["PicId"].as_i64().or(id["PicID"].as_i64()).unwrap_or(1);
+        if current.load(Ordering::SeqCst) != revision { return Ok(()); }
         self.post(&json!({"Command":"Draw/SendHttpGif","PicNum":1,"PicWidth":64,"PicOffset":0,"PicID":id,"PicSpeed":100,"PicSpped":100,"PicData":data})).await?;
+        self.managed_delivered(revision);
         Ok(())
     }
     /// Upload an entire RGB sequence under one device lock. Unlike live frames,
@@ -523,9 +550,7 @@ impl Pixoo {
         let (offsets, delay_ms) = rgb_animation_plan(composition, marquee_speed);
         ensure!(composition.is_some() || still.is_some(), "No RGB frame");
         let _guard = self.gate.lock().await;
-        if current.load(Ordering::SeqCst) != revision {
-            return Ok(());
-        }
+        if !self.prepare_managed(revision, current).await? { return Ok(()); }
         // Reset once per sequence, independent of the live-frame reset setting.
         // This resets the HTTP frame buffer; it is not a documented URL-GIF stop.
         self.post(&json!({"Command":"Draw/ResetHttpGifId"})).await?;
@@ -548,6 +573,7 @@ impl Pixoo {
                 .await
                 .with_context(|| format!("RGB animation frame {}/{}", index + 1, offsets.len()))?;
         }
+        self.managed_delivered(revision);
         Ok(())
     }
     pub async fn cloud(&self, path: &str, payload: Option<Value>) -> Result<Value> {

@@ -14,16 +14,26 @@ pub(crate) enum AudioState {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Snapshot {
     pub state: AudioState,
+    /// Confirmed power-off level, independent of groove classification.
+    pub power_off: bool,
+    pub(crate) power_settings: (u64, u64),
     // Changes on loss of contact or discontinuity: invalidate prediction anchors.
     pub generation: u64,
     // A sustained quiet groove followed by music is possible track-boundary evidence.
     pub transition: u64,
 }
 
+impl Snapshot {
+    pub fn power_off_for(&self, cfg: &Behavior) -> bool {
+        self.power_off && self.power_settings == (cfg.vinyl_audio_sleep_threshold_dbfs.to_bits(), cfg.vinyl_audio_sleep_confirm_seconds.to_bits())
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Analysis {
     levels: std::collections::VecDeque<f64>,
     quiet_seconds: f64,
+    power_below_seconds: f64,
     raw_music: bool,
     raw_quiet: f64,
     raw_return: f64,
@@ -38,6 +48,13 @@ impl Analysis {
     }
 
     pub fn observe(&mut self, level: f64, seconds: f64, cfg: &Behavior) -> Snapshot {
+        if level < cfg.vinyl_audio_sleep_threshold_dbfs {
+            self.power_below_seconds += seconds;
+        } else {
+            self.power_below_seconds = 0.;
+        }
+        self.snapshot.power_off = self.power_below_seconds >= cfg.vinyl_audio_sleep_confirm_seconds;
+        self.snapshot.power_settings = (cfg.vinyl_audio_sleep_threshold_dbfs.to_bits(), cfg.vinyl_audio_sleep_confirm_seconds.to_bits());
         if level >= cfg.runout_max_dbfs {
             self.raw_return += seconds;
             if self.raw_return >= 1. {
@@ -91,6 +108,25 @@ impl Analysis {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn power_off_is_independent_of_contact_and_recognition() {
+        let mut cfg = crate::config::Config::default().behavior;
+        cfg.vinyl_audio_sleep_threshold_dbfs = -80.;
+        cfg.vinyl_audio_sleep_confirm_seconds = 3.;
+        cfg.runout_enabled = true;
+        let mut a = Analysis::default();
+        for level in [-65., -47., -20.] {
+            for _ in 0..60 { assert!(!a.observe(level, 0.5, &cfg).power_off); }
+        }
+        for _ in 0..5 { assert!(!a.observe(-90., 0.5, &cfg).power_off); }
+        assert!(a.observe(-90., 0.5, &cfg).power_off_for(&cfg));
+        let mut updated = cfg.clone();
+        updated.vinyl_audio_sleep_threshold_dbfs = -95.;
+        assert!(!a.snapshot.power_off_for(&updated));
+        assert!(!a.observe(-65., 0.5, &cfg).power_off);
+        a.reset();
+        assert!(!a.snapshot.power_off);
+    }
     #[test]
     fn distinguishes_idle_music_and_sustained_groove_with_clicks() {
         let mut cfg = crate::config::Config::default().behavior;

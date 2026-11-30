@@ -8,8 +8,8 @@
 {% endblock %}
 
 {% block page_scripts %}
-    <script src="{{ url_for('static', filename='js/pages/settings.js') }}?v=20261130-audio-calibration" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/audio_calibration.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/settings.js') }}?v=20261130-power-prediction" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/audio_calibration.js') }}?v=20261130-power-prediction" defer></script>
     <script src="{{ url_for('static', filename='js/pages/spotify_settings.js') }}?v=20261028-alsa3" defer></script>
 {% endblock %}
 
@@ -587,14 +587,8 @@
                             <div class="group-title">Recognition assistance</div>
                             <div class="form-row"><label for="discogsEnabled">Use Discogs matching</label><input type="checkbox" id="discogsEnabled"></div>
                             <div data-setting-row="discogs-details">
-                                <div class="form-row"><label for="discogsPreferCollection">Prefer collection matches (legacy)</label><input type="checkbox" id="discogsPreferCollection" disabled title="Rust currently matches against the local Discogs collection whenever matching is enabled"></div>
                                 
                                 <div class="form-row"><label for="discogsSequenceMatching">Use record sequence</label><input type="checkbox" id="discogsSequenceMatching"></div>
-                                
-                                <div class="form-row"><label for="discogsInferNext">Predict unrecognized next track</label><input type="checkbox" id="discogsInferNext"></div>
-                                <div class="form-row"><label for="predictionMinFailures">Minimum failed recognitions</label><input id="predictionMinFailures" type="number" min="1" max="30" step="1"></div>
-                                <div class="form-row"><label for="predictionCountStats">Include predictions in statistics</label><input id="predictionCountStats" type="checkbox"></div>
-                                <div class="form-hint">Requires a confirmed collection match, music activity and timing or transition evidence. Predicts at most one next track on the same side. Shazam continues in the background. Predictions are marked in history regardless of the statistics setting.</div>
                                 
                                 <div class="form-row"><label for="discogsVinylOnly">Import vinyl releases only</label><input type="checkbox" id="discogsVinylOnly"></div>
                                 <div class="form-row"><label for="discogsMinConfidence">Minimum confidence</label><input type="number" id="discogsMinConfidence" min="0.5" max="0.95" step="0.01"></div>
@@ -657,6 +651,21 @@
                             <div class="form-row"><label for="behaviorLoopDelay">Vinyl loop delay (seconds)</label><input type="number" id="behaviorLoopDelay" min="0.1" step="0.1"></div>
                             <div class="form-row"><label for="shazamTimeout">Shazam timeout</label><input type="number" id="shazamTimeout" min="5" max="60" step="1"></div>
                         </div>
+                        <div class="form-group">
+                            <div class="setting-group-header">
+                                <div>
+                                    <div class="group-title">Predictive recognition</div>
+                                    <div class="setting-group-copy">Fill recognition gaps using the matched record's Discogs tracklist. Shazam continues in the background.</div>
+                                </div>
+                                <label class="setting-toggle-label" for="predictionEnabled"><span>Enabled</span><input type="checkbox" id="predictionEnabled"></label>
+                            </div>
+                            <div data-setting-row="prediction-details">
+                                <div class="form-row"><label for="predictionMode">Prediction mode</label><select id="predictionMode"><option value="single">Single track</option><option value="multiple">Multiple consecutive tracks</option></select></div>
+                                <div class="form-row"><label for="predictionMinFailures">Minimum failed recognitions</label><input id="predictionMinFailures" type="number" min="1" max="30" step="1"></div>
+                                <div class="form-row"><label for="predictionCountStats">Include predictions in statistics</label><input id="predictionCountStats" type="checkbox"></div>
+                                <div class="form-hint">Requires Discogs matching, a confirmed track and music activity. Multiple mode advances by known track durations on the same side only. A real match or loss of contact interrupts prediction. Predictions are marked in history regardless of the statistics setting.</div>
+                            </div>
+                        </div>
                     </div>
                 </section>
 
@@ -671,7 +680,7 @@
                             <div class="setting-group-header">
                                 <div>
                                     <div class="group-title">Auto wake</div>
-                                    <div class="setting-group-copy">Start Vinyl automatically when audio is detected while playback is Off.</div>
+                                    <div class="setting-group-copy">Start Vinyl and show the ready fallback as soon as the turntable is powered on, even with the stylus lifted.</div>
                                 </div>
                                 <label class="setting-toggle-label" for="vinylAutoWakeEnabled">
                                     <span>Enabled</span>
@@ -679,7 +688,7 @@
                                 </label>
                             </div>
                             <div data-setting-row="vinyl-auto-wake-details">
-                                <div class="form-row"><label for="vinylAutoWakeThreshold">Wake threshold (dBFS)</label><input type="number" id="vinylAutoWakeThreshold" min="-100" max="-1" step="0.5"></div>
+                                <div class="form-row"><label for="vinylAutoWakeThreshold">Power-on threshold (dBFS)</label><input type="number" id="vinylAutoWakeThreshold" min="-100" max="-1" step="0.5"></div>
                                 <div class="form-row"><label for="vinylAutoWakeConfirmSeconds">Confirmation (seconds)</label><input type="number" id="vinylAutoWakeConfirmSeconds" min="0.1" max="30" step="0.1"></div>
                                 
                             </div>
@@ -689,7 +698,7 @@
                             <div class="setting-group-header">
                                 <div>
                                     <div class="group-title">Manual startup requires manual shutdown</div>
-                                    <div class="setting-group-copy">Disable both Vinyl auto-sleep mechanisms when Vinyl was started manually. Auto-wake sessions still sleep normally.</div>
+                                    <div class="setting-group-copy">Disable Vinyl power-off auto-sleep when Vinyl was started manually. Auto-wake sessions still sleep normally.</div>
                                 </div>
                                 <label class="setting-toggle-label" for="vinylManualShutdownOnly">
                                     <span>Enabled</span>
@@ -702,8 +711,8 @@
                             <div class="group-title">Automatic sleep</div>
                             <div class="setting-group-header">
                                 <div>
-                                    <div class="group-title">Vinyl · silence</div>
-                                    <div class="setting-group-copy">Stop Vinyl after the input stays below the threshold.</div>
+                                    <div class="group-title">Vinyl · power off</div>
+                                    <div class="setting-group-copy">Stop Vinyl only when the input stays below the power-off threshold. Failed recognitions only affect the fallback display. Re-run the setup wizard to calibrate both power states.</div>
                                 </div>
                                 <label class="setting-toggle-label" for="vinylAudioSleepEnabled">
                                     <span>Enabled</span>
@@ -711,25 +720,9 @@
                                 </label>
                             </div>
                             <div data-setting-row="vinyl-audio-sleep-details">
-                                <div class="form-row"><label for="vinylAudioSleepThreshold">Sleep threshold (dBFS)</label><input type="number" id="vinylAudioSleepThreshold" min="-120" max="-1" step="0.5"></div>
+                                <div class="form-row"><label for="vinylAudioSleepThreshold">Power-off threshold (dBFS)</label><input type="number" id="vinylAudioSleepThreshold" min="-120" max="-1" step="0.5"></div>
                                 <div class="form-row"><label for="vinylAudioSleepConfirmSeconds">Grace period (seconds)</label><input type="number" id="vinylAudioSleepConfirmSeconds" min="0.1" max="600" step="0.1"></div>
                                 
-                            </div>
-                        </div>
-
-                        <div class="form-group">
-                            <div class="setting-group-header">
-                                <div>
-                                    <div class="group-title">Vinyl · recognition</div>
-                                    <div class="setting-group-copy">Stop Vinyl after repeated unsuccessful recognition attempts.</div>
-                                </div>
-                                <label class="setting-toggle-label" for="vinylAutoSleepEnabled">
-                                    <span>Enabled</span>
-                                    <input type="checkbox" id="vinylAutoSleepEnabled">
-                                </label>
-                            </div>
-                            <div data-setting-row="vinyl-auto-sleep-details">
-                                <div class="form-row"><label for="vinylAutoSleepIterations">Failed recognitions</label><input type="number" id="vinylAutoSleepIterations" min="1" step="1"></div>
                             </div>
                         </div>
 

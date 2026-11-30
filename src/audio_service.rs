@@ -250,6 +250,10 @@ impl AudioService {
                     },
                     _ = calibration.changed() => {
                         let active = calibration.borrow_and_update().is_some();
+                        analysis.reset();
+                        self.analysis.send_replace(analysis.snapshot);
+                        previous_frame = None;
+                        analysis_config = None;
                         pickup = PickupMeter::default();
                         flush(&db, &mut pending);
                         if !active && !needed(&changes.borrow(), *mode.borrow()) { break; }
@@ -268,7 +272,7 @@ impl AudioService {
                     Some(frame) = rx.recv() => {
                         let cfg = changes.borrow().clone();
                         let behavior = &cfg.behavior;
-                        let key_analysis = (behavior.runout_enabled, behavior.runout_min_dbfs, behavior.runout_max_dbfs, behavior.runout_confirm_seconds);
+                        let key_analysis = (behavior.runout_enabled, behavior.runout_min_dbfs, behavior.runout_max_dbfs, behavior.runout_confirm_seconds, behavior.vinyl_audio_sleep_threshold_dbfs, behavior.vinyl_audio_sleep_confirm_seconds);
                         if analysis_config != Some(key_analysis) || previous_frame.is_some_and(|seq| frame.sequence != seq + 1) {
                             analysis.reset();
                             analysis_config = Some(key_analysis);
