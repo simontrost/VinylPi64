@@ -2,7 +2,7 @@ use crate::{
     audio,
     audio_service::AudioService,
     audio_analysis::AudioState,
-    prediction::{Anchor, Prediction},
+    prediction::{Anchor, Prediction, DurationResolver, fill_cached, estimated_start},
     config::{Config, ConfigStore},
     db::Db,
     discogs::Discogs,
@@ -21,7 +21,9 @@ use std::{
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
-type Observation = (Option<Track>, Option<f64>);
+// The third field is the real start time of the captured audio, not the
+// time at which Shazam responds.
+type Observation = (Option<Track>, Option<f64>, Option<Instant>);
 enum EngineEvent {
     Stop,
     Command(Option<ModeCommand>),
@@ -509,6 +511,8 @@ impl Engine {
         let mut resume: Option<PlaybackResume> = None;
         let mut last: Option<Track> = None;
         let mut failures = 0usize;
+        let mut first_failed_capture: Option<Instant> = None;
+        let mut duration_resolver = DurationResolver::default();
         let mut wake = Wake {
             armed: true,
             ..Default::default()
@@ -544,10 +548,48 @@ impl Engine {
             if anchor.as_ref().is_some_and(|a| !a.same_track(&a.track, snapshot)) {
                 anchor = None;
             }
+            let prediction_now = Instant::now();
+            // Apply background results to the active prediction without restarting
+            // its timeline or animation. A newly discovered length is measured
+            // from the original estimated start, not from the lookup completion.
+            if mode == Mode::Vinyl && cfg.behavior.predictive_recognition_enabled && cfg.discogs.enabled
+                && let Some(p) = predicted.as_mut().filter(|p| p.visible && p.same_session(snapshot))
+            {
+                if p.track.duration_ms.is_none() {
+                    duration_resolver.request(&p.track, &s.discogs, &s.metadata, &s.db);
+                    if fill_cached(&s.db, &mut p.track) {
+                        p.refresh_duration(cfg.behavior.prediction_unknown_max_seconds);
+                        if p.counted_in_stats && !p.duration_counted
+                            && let Some(duration) = p.track.duration_ms
+                        {
+                            match s.db.seconds(mode, Some(&p.track.key(mode)), duration as f64 / 1000., false) {
+                                Ok(()) => p.duration_counted = true,
+                                Err(e) => s.db.log("ERROR", &format!("Prediction duration statistics write failed: {e}")),
+                            }
+                        }
+                        let mut v = self.status.borrow().clone();
+                        v["duration_ms"] = json!(p.track.duration_ms);
+                        v["duration_source"] = p.track.extra["duration_source"].clone();
+                        v["duration_approximate"] = p.track.extra["duration_approximate"].clone();
+                        v["prediction_elapsed_ms"] = json!(p.elapsed(prediction_now).as_millis() as u64);
+                        self.status.send_replace(v);
+                        s.db.log("INFO", &format!("Prediction duration resolved: {} – {} ({:.1}s, {}); elapsed {:.1}s, remaining {:.1}s", p.track.artist, p.track.title, p.track.duration_ms.unwrap_or_default() as f64 / 1000., p.track.extra["duration_source"].as_str().unwrap_or("unknown source"), p.elapsed(prediction_now).as_secs_f64(), p.remaining(prediction_now).as_secs_f64()));
+                    }
+                }
+                // Also apply a changed safety setting while a length is unknown.
+                if p.track.duration_ms.is_none() { p.refresh_duration(cfg.behavior.prediction_unknown_max_seconds); }
+            }
+            if let Some(a) = anchor.as_mut().filter(|a| a.track.duration_ms.is_none()) {
+                fill_cached(&s.db, &mut a.track);
+            }
             if let Some(p) = predicted.as_mut()
                 && p.visible
-                && (!cfg.behavior.predictive_recognition_enabled || !cfg.discogs.enabled || !p.valid(snapshot, Instant::now()))
+                && (!cfg.behavior.predictive_recognition_enabled || !cfg.discogs.enabled
+                    || !(p.valid(snapshot, prediction_now)
+                        || (cfg.behavior.prediction_multiple && p.awaiting_advance(snapshot, prediction_now))))
             {
+                let reason = if !cfg.behavior.predictive_recognition_enabled || !cfg.discogs.enabled { "prediction disabled" } else { p.end_reason(snapshot, prediction_now) };
+                s.db.log("INFO", &format!("Prediction ended: {} – {} ({reason}; elapsed {:.1}s)", p.track.artist, p.track.title, p.elapsed(prediction_now).as_secs_f64()));
                 p.visible = false;
                 let mut v = self.status.borrow().clone();
                 v["is_playing"] = json!(false);
@@ -584,29 +626,30 @@ impl Engine {
                 }
                 tokio::time::sleep_until(next).await;
                 if mode == Mode::Vinyl && cfg.behavior.runout_enabled && audio_service.snapshot().state == AudioState::Runout {
-                    return Ok((None, Some(audio_service.level(&cfg.audio).await?)));
+                    return Ok((None, Some(audio_service.level(&cfg.audio).await?), None));
                 }
                 if mode == Mode::Spotify {
-                    return Ok::<_, anyhow::Error>((s.spotify.current().await?, None));
+                    return Ok::<_, anyhow::Error>((s.spotify.current().await?, None, None));
                 };
                 if mode == Mode::Off
                     && (!cfg.behavior.vinyl_auto_wake_enabled || !cfg!(target_os = "linux"))
                 {
                     cancel.cancelled().await;
-                    return Ok((None, None));
+                    return Ok((None, None, None));
                 }
                 if mode == Mode::Off {
-                    return Ok((None, Some(audio_service.level(&cfg.audio).await?)));
+                    return Ok((None, Some(audio_service.level(&cfg.audio).await?), None));
                 }
                 if mode == Mode::Vinyl && cfg.debug.logs {
                     s.db.log("DEBUG", &format!("Recording vinyl audio sample ({seconds:.1}s)…"));
                 }
+                let capture_started = Instant::now();
                 let (samples, level) = audio_service.capture(&cfg.audio, seconds, cfg.debug.wav_path.clone()).await?;
                 // Match the calibration and pickup RMS calculation, before resampling.
                 if cfg.behavior.vinyl_audio_sleep_enabled
                     && level < cfg.behavior.vinyl_audio_sleep_threshold_dbfs
                 {
-                    return Ok((None, Some(level)));
+                    return Ok((None, Some(level), Some(capture_started)));
                 };
                 if cfg.debug.logs { s.db.log("DEBUG", "Audio sample recorded; starting Shazam recognition…"); }
                 let mut track =
@@ -617,11 +660,14 @@ impl Engine {
                         // Shazam result because the local Discogs database failed.
                         s.db.log("WARNING", &format!("Discogs matching unavailable: {e}"));
                     }
+                    if cfg.behavior.predictive_recognition_enabled && cfg.discogs.enabled {
+                        fill_cached(&s.db, t);
+                    }
                     if let Err(e) = s.metadata.enrich(t).await {
                         s.db.log("WARNING", &format!("Metadata enrichment unavailable: {e}"));
                     }
                 }
-                Ok((track, Some(level)))
+                Ok((track, Some(level), Some(capture_started)))
             };
             let event = tokio::select! {
                 biased;
@@ -656,6 +702,7 @@ impl Engine {
                     next = tokio::time::Instant::now();
                 }
                 EngineEvent::CalibrationChanged => {
+                    first_failed_capture = None;
                     anchor = None;
                     predicted = None;
                     recent_predictions.clear();
@@ -678,6 +725,7 @@ impl Engine {
                         recent_predictions.clear();
                         runout_shown = false;
                         failures = 0;
+                        first_failed_capture = None;
                         manual = false;
                         display_fallback = true;
                     }
@@ -697,6 +745,7 @@ impl Engine {
                         predicted = None;
                         recent_predictions.clear();
                         failures = 0;
+                        first_failed_capture = None;
                         confirmation.failure();
                         let mut v = self.status.borrow().clone();
                         v["is_playing"] = json!(false);
@@ -736,6 +785,7 @@ impl Engine {
                         recent_predictions.clear();
                         runout_shown = false;
                         failures = 0;
+                        first_failed_capture = None;
                         manual = command.mode == Mode::Vinyl;
                         display_fallback = true;
                         spotify_previous = None;
@@ -758,6 +808,7 @@ impl Engine {
                         });
                     match result {
                         Err(e) => {
+                            first_failed_capture = None;
                             unavailable = (unavailable + 1).min(6);
                             let delay = (5u64 << unavailable.saturating_sub(1)).min(300);
                             next = tokio::time::Instant::now() + Duration::from_secs(delay);
@@ -788,7 +839,7 @@ impl Engine {
                             confirmation.failure();
                             spotify_previous = None;
                         }
-                        Ok((track, level)) => {
+                        Ok((track, level, capture_started)) => {
                             if unavailable > 1 && mode == Mode::Vinyl {
                                 s.db.log("INFO", "Vinyl USB audio capture recovered");
                             }
@@ -812,6 +863,7 @@ impl Engine {
                                     });
                                     confirmation = Confirmation::default();
                                     failures = 0;
+                                    first_failed_capture = None;
                                     display_fallback = true;
                                     last = None;
                                     anchor = None;
@@ -822,8 +874,16 @@ impl Engine {
                                 }
                                 continue;
                             }
-                            if let Some(t) = track {
+                            if let Some(mut t) = track {
+                                if mode == Mode::Vinyl && cfg.behavior.predictive_recognition_enabled && cfg.discogs.enabled {
+                                    fill_cached(&s.db, &mut t);
+                                    duration_resolver.request(&t, &s.discogs, &s.metadata, &s.db);
+                                }
                                 failures = 0;
+                                first_failed_capture = None;
+                                if mode == Mode::Vinyl && t.duration_ms.is_none()
+                                    && let Some(p) = predicted.iter().chain(recent_predictions.iter()).find(|p| p.matches(&t, snapshot, Instant::now()))
+                                { t.duration_ms = p.track.duration_ms; }
                                 let id = t.identity();
                                 let was_predicted = predicted.as_ref().is_some_and(|p| p.visible);
                                 if let Some(p) = predicted.as_mut() { p.visible = false; p.chain_allowed = false; }
@@ -890,7 +950,8 @@ impl Engine {
                                     let matching_prediction = predicted.iter().chain(recent_predictions.iter()).find(|p| mode == Mode::Vinyl
                                         && p.matches(&t, snapshot, Instant::now()));
                                     let matching_id = matching_prediction.map(|p| p.event_id);
-                                    let missing_predicted_duration = matching_prediction.is_some_and(|p| p.track.duration_ms.is_none() && p.track.key(mode) == t.key(mode));
+                                    let missing_predicted_duration = matching_prediction.is_some_and(|p| p.counted_in_stats && !p.duration_counted);
+                                    let duration_key = matching_prediction.filter(|p| p.counted_in_stats).map_or_else(|| t.key(mode), |p| p.track.key(mode));
                                     let recorded = if let Some(p) = matching_prediction {
                                         s.db.confirm_prediction(&t, new_album, p.event_id)
                                     } else {
@@ -910,7 +971,7 @@ impl Engine {
                                             recent_predictions.retain(|p| Some(p.event_id) != matching_id);
                                             if (new_count || missing_predicted_duration) && mode == Mode::Vinyl
                                                 && let Some(duration) = t.duration_ms
-                                                && let Err(e) = s.db.seconds(mode, Some(&t.key(mode)), duration as f64 / 1000., false)
+                                                && let Err(e) = s.db.seconds(mode, Some(&duration_key), duration as f64 / 1000., false)
                                             {
                                                 s.db.log("ERROR", &e.to_string());
                                             }
@@ -929,7 +990,7 @@ impl Engine {
                                     && t.extra.get("discogs_release_id").and_then(Value::as_i64).is_some()
                                 {
                                     if let Some(a) = anchor.as_mut().filter(|a| a.same_track(&t, snapshot)) {
-                                        a.refresh(snapshot, Instant::now());
+                                        a.refresh(&t, snapshot, Instant::now());
                                         a.confirmed |= confirmation.counted == id;
                                     } else if confirmation.counted == id || !anchor.as_ref().is_some_and(|a| a.confirmed) {
                                         let mut a = Anchor::new(t.clone(), snapshot, Instant::now());
@@ -1002,6 +1063,9 @@ impl Engine {
                                 last = Some(t);
                             } else {
                                 failures += 1;
+                                if mode == Mode::Vinyl && first_failed_capture.is_none() {
+                                    first_failed_capture = capture_started;
+                                }
                                 if cfg.debug.logs {
                                     s.db.log("DEBUG", &format!("{}: no song recognized ({} consecutive unsuccessful samples)",mode.as_str(), failures));
                                 }
@@ -1019,46 +1083,82 @@ impl Engine {
                                     } else if cfg.behavior.prediction_multiple
                                         && let Some(p) = predicted.as_mut().filter(|p| p.can_advance(snapshot, now))
                                     {
+                                        let (start, evidence) = p.next_start(snapshot, now);
                                         p.chain_allowed = false;
-                                        Some(p.track.clone())
+                                        Some((p.track.clone(), start, evidence))
                                     } else if let Some(a) = anchor.as_mut().filter(|a| a.eligible(snapshot, now)) {
                                         a.used = true;
-                                        Some(a.track.clone())
+                                        let (start, evidence) = estimated_start(first_failed_capture.unwrap_or(now), snapshot, now);
+                                        Some((a.track.clone(), start, evidence))
                                     } else {
                                         None
                                     };
-                                    if let Some(previous) = predecessor {
+                                    if let Some((previous, start, evidence)) = predecessor {
                                         match s.discogs.predicted_next(&previous) {
-                                            Ok(Some(t)) => match s.db.record_prediction(&t, cfg.behavior.prediction_count_stats) {
-                                                Ok(event_id) => {
-                                                    if cfg.behavior.prediction_count_stats
-                                                        && let Some(duration) = t.duration_ms
-                                                        && let Err(e) = s.db.seconds(mode, Some(&t.key(mode)), duration as f64 / 1000., false)
-                                                    {
-                                                        s.db.log("ERROR", &e.to_string());
-                                                    }
-                                                    let mut v = serde_json::to_value(&t).expect("Track serialization");
-                                                    v["source"] = json!(mode);
-                                                    v["is_playing"] = json!(true);
-                                                    v["updated_at"] = json!(chrono::Utc::now().timestamp_millis());
-                                                    v["bg_color"] = json!([30, 30, 30]);
-                                                    self.status.send_replace(v);
-                                                    s.display.show(Content::Track(Box::new(t.clone())));
-                                                    display_fallback = false;
-                                                    s.db.log("INFO", &format!("Predicted collection track: {} – {}", t.artist, t.title));
-                                                    if let Some(p) = predicted.replace(Prediction::new(t, event_id, snapshot, now))
-                                                        && p.confirmable(snapshot, now)
-                                                    {
-                                                        recent_predictions.push(p);
-                                                    }
-                                                    failures = 0;
-                                                    continue;
+                                            Ok(Some(mut t)) => {
+                                                fill_cached(&s.db, &mut t);
+                                                duration_resolver.request(&t, &s.discogs, &s.metadata, &s.db);
+                                                if t.duration_ms.is_some() && !t.extra.contains_key("duration_source") {
+                                                    t.extra.insert("duration_source".into(), json!("Discogs release"));
+                                                    t.extra.insert("duration_approximate".into(), json!(false));
                                                 }
-                                                Err(e) => s.db.log("ERROR", &format!("Prediction history write failed: {e}")),
-                                            },
-                                            Ok(None) => (),
+                                                let elapsed = now.saturating_duration_since(start).as_secs_f64();
+                                                let duration = t.duration_ms.map(|d| d as f64 / 1000.);
+                                                let limit = duration.unwrap_or(cfg.behavior.prediction_unknown_max_seconds);
+                                                // Never insert a history entry for a candidate whose
+                                                // entire estimated duration already elapsed (e.g. skit).
+                                                if elapsed >= limit {
+                                                    s.db.log("INFO", &format!("Prediction skipped: {} – {} (estimated start {:.1}s ago exceeds duration/limit {:.1}s)", t.artist, t.title, elapsed, limit));
+                                                } else {
+                                                    match s.db.record_prediction(&t, cfg.behavior.prediction_count_stats) {
+                                                        Ok(event_id) => {
+                                                            let mut duration_counted = false;
+                                                            if cfg.behavior.prediction_count_stats && let Some(duration) = t.duration_ms {
+                                                                match s.db.seconds(mode, Some(&t.key(mode)), duration as f64 / 1000., false) {
+                                                                    Ok(()) => duration_counted = true,
+                                                                    Err(e) => s.db.log("ERROR", &e.to_string()),
+                                                                }
+                                                            }
+                                                            let mut v = serde_json::to_value(&t).expect("Track serialization");
+                                                            v["source"] = json!(mode);
+                                                            v["is_playing"] = json!(true);
+                                                            v["updated_at"] = json!(chrono::Utc::now().timestamp_millis());
+                                                            v["prediction_elapsed_ms"] = json!((elapsed * 1000.) as u64);
+                                                            v["bg_color"] = json!([30, 30, 30]);
+                                                            self.status.send_replace(v);
+                                                            s.display.show(Content::Track(Box::new(t.clone())));
+                                                            display_fallback = false;
+                                                            s.db.log("INFO", &format!("Predicted collection track: {} – {}", t.artist, t.title));
+                                                            s.db.log("DEBUG", &format!("Prediction timeline: duration {}, estimated elapsed {:.1}s ({evidence}), remaining {:.1}s, {} failed samples", duration.map_or_else(|| format!("unknown; safety limit {:.0}s", limit), |d| format!("{d:.1}s ({})", t.extra["duration_source"].as_str().unwrap_or("metadata"))), elapsed, limit - elapsed, failures));
+                                                            if let Some(p) = predicted.replace(Prediction::new(t, event_id, snapshot, start, cfg.behavior.prediction_unknown_max_seconds, cfg.behavior.prediction_count_stats, duration_counted))
+                                                                && p.confirmable(snapshot, now)
+                                                            { recent_predictions.push(p); }
+                                                            failures = 0;
+                                                            first_failed_capture = None;
+                                                            continue;
+                                                        }
+                                                        Err(e) => s.db.log("ERROR", &format!("Prediction history write failed: {e}")),
+                                                    }
+                                                }
+                                            }
+                                            Ok(None) => s.db.log("DEBUG", "Prediction chain stopped: no next track on the same side"),
                                             Err(e) => s.db.log("WARNING", &format!("Track prediction unavailable: {e}")),
                                         }
+                                    }
+                                    // If a valid chain is awaiting music or additional failed
+                                    // samples, keep the current content rather than flashing fallback.
+                                    if cfg.behavior.prediction_multiple && predicted.as_ref().is_some_and(|p| p.visible && p.awaiting_advance(snapshot, now)) {
+                                        continue;
+                                    }
+                                    if let Some(p) = predicted.as_mut().filter(|p| p.visible && !p.valid(snapshot, now)) {
+                                        p.visible = false;
+                                        let mut v = self.status.borrow().clone();
+                                        v["is_playing"] = json!(false);
+                                        v["recognition_source"] = json!("unconfirmed");
+                                        self.status.send_replace(v);
+                                        s.db.log("INFO", &format!("Prediction ended: {} – {} ({})", p.track.artist, p.track.title, p.end_reason(snapshot, now)));
+                                        s.display.show(Content::Fallback(false));
+                                        display_fallback = true;
                                     }
                                 }
                                 let flip = if mode == Mode::Vinyl

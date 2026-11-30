@@ -109,6 +109,7 @@
     "prediction_count_stats": false,
     "prediction_multiple": false,
     "prediction_min_failures": 2,
+    "prediction_unknown_max_seconds": 300.0,
     "runout_enabled": false,
     "runout_min_dbfs": -60.0,
     "runout_max_dbfs": -40.0,

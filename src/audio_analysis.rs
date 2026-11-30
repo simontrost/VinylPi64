@@ -21,6 +21,7 @@ pub(crate) struct Snapshot {
     pub generation: u64,
     // A sustained quiet groove followed by music is possible track-boundary evidence.
     pub transition: u64,
+    pub transition_at: Option<std::time::Instant>,
 }
 
 impl Snapshot {
@@ -60,6 +61,7 @@ impl Analysis {
             if self.raw_return >= 1. {
                 if self.raw_music && self.raw_quiet >= 1. {
                     self.snapshot.transition = self.snapshot.transition.wrapping_add(1);
+                    self.snapshot.transition_at = std::time::Instant::now().checked_sub(std::time::Duration::from_secs_f64(self.raw_return));
                 }
                 self.raw_music = true;
                 self.raw_quiet = 0.;

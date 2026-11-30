@@ -148,6 +148,7 @@ pub struct Behavior {
     pub prediction_count_stats: bool,
     pub prediction_multiple: bool,
     pub prediction_min_failures: f64,
+    pub prediction_unknown_max_seconds: f64,
     pub runout_enabled: bool,
     pub runout_min_dbfs: f64,
     pub runout_max_dbfs: f64,

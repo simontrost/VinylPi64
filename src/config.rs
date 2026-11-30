@@ -152,6 +152,7 @@ impl Config {
             "Run-out lower threshold must be below upper threshold");
         range("run-out confirmation", self.behavior.runout_confirm_seconds, 5., 120.)?;
         range("prediction failures", self.behavior.prediction_min_failures, 1., 30.)?;
+        range("unknown prediction duration limit", self.behavior.prediction_unknown_max_seconds, 30., 1800.)?;
         ensure!(self.behavior.prediction_min_failures.fract() == 0., "Prediction failures must be an integer");
         for n in [
             self.behavior.vinyl_auto_wake_confirm_seconds,

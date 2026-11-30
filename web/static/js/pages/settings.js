@@ -1453,6 +1453,7 @@ async function loadConfig() {
     document.getElementById("predictionCountStats").checked = behavior.prediction_count_stats === true;
     document.getElementById("predictionMode").value = behavior.prediction_multiple === true ? "multiple" : "single";
     document.getElementById("predictionMinFailures").value = behavior.prediction_min_failures ?? 2;
+    document.getElementById("predictionUnknownMax").value = behavior.prediction_unknown_max_seconds ?? 300;
     document.getElementById("runoutEnabled").checked = behavior.runout_enabled === true;
     document.getElementById("runoutMin").value = behavior.runout_min_dbfs ?? -60;
     document.getElementById("runoutMax").value = behavior.runout_max_dbfs ?? -40;
@@ -1676,6 +1677,11 @@ document.getElementById("settings-form").addEventListener("submit", async (e) =>
     behavior.prediction_count_stats = document.getElementById("predictionCountStats").checked;
     behavior.prediction_multiple = document.getElementById("predictionMode").value === "multiple";
     behavior.prediction_min_failures = document.getElementById("predictionMinFailures").valueAsNumber;
+    behavior.prediction_unknown_max_seconds = document.getElementById("predictionUnknownMax").valueAsNumber;
+    if (!Number.isFinite(behavior.prediction_unknown_max_seconds) || behavior.prediction_unknown_max_seconds < 30 || behavior.prediction_unknown_max_seconds > 1800) {
+        showToast("Unknown prediction duration limit must be between 30 and 1800 seconds.", true);
+        return;
+    }
     behavior.runout_enabled = document.getElementById("runoutEnabled").checked;
     behavior.runout_min_dbfs = document.getElementById("runoutMin").valueAsNumber;
     behavior.runout_max_dbfs = document.getElementById("runoutMax").valueAsNumber;
