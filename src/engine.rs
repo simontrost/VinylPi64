@@ -455,12 +455,7 @@ impl Engine {
         // starts. Do not wait for the recognition-failure threshold.
         // Fallback(false) is intentionally independent of fallback.enabled:
         // that setting only governs the later failure-triggered fallback.
-        // Do not queue a transient fallback ahead of the power-off automation.
-        if mode != Mode::Off || cfg.pixoo_automations.off_action == "none"
-            || (cfg.pixoo_automations.off_action == "community_gif" && cfg.pixoo_automations.stop_gif_file_id.is_empty())
-        {
-            s.display.show(Content::Fallback(false));
-        }
+        s.display.show(Content::Fallback(false));
         if mode != Mode::Off {
             if cfg.fallback.image_path.is_empty() {
                 s.db.log("WARNING", "Pixoo startup fallback image is not configured");
@@ -719,9 +714,6 @@ impl Engine {
                         v["runout_detected"] = json!(false);
                         v["side_flip_prompt_active"] = json!(false);
                         self.status.send_replace(v);
-                        // Restore readiness while the next record/track is identified.
-                        s.display.show(Content::Fallback(false));
-                        display_fallback = true;
                     }
                     next = tokio::time::Instant::now();
                 }
