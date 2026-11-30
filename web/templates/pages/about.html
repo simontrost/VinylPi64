@@ -3,7 +3,11 @@
 {% block title %}About – VinylPi64{% endblock %}
 
 {% block page_styles %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/about.css') }}?v=20261023-clean-ui">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/about.css') }}?v=20261130-web-update">
+{% endblock %}
+
+{% block page_scripts %}
+    <script src="{{ url_for('static', filename='js/pages/about.js') }}?v=20261130-web-update" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -21,6 +25,29 @@
                 <span class="about-version-label">Version</span>
             </div>
             <strong class="about-version-number">{{ version_info.display }}</strong>
+            <div class="about-update-panel" id="aboutUpdatePanel">
+                <div class="about-update-row">
+                    <svg class="about-update-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v9m-4-4 4 4 4-4"/></svg>
+                    <div class="about-update-copy" role="status" aria-live="polite">
+                        <strong id="aboutUpdateStatus">Checking for updates…</strong>
+                        <p id="aboutUpdateDetail"></p>
+                    </div>
+                    <div class="about-update-actions">
+                        <button type="button" class="btn-secondary about-update-button" id="aboutUpdateCheck" disabled>Check again</button>
+                        <button type="button" class="btn-primary about-update-button" id="aboutUpdateOpen" hidden>Update</button>
+                    </div>
+                </div>
+                <form id="aboutUpdateForm" class="about-update-form" hidden>
+                    <label for="aboutUpdateToken">Update token</label>
+                    <div class="about-update-input-row">
+                        <input id="aboutUpdateToken" type="password" autocomplete="off" spellcheck="false" required maxlength="64" placeholder="Enter your private update token">
+                        <button type="submit" class="btn-primary about-update-button" id="aboutUpdateInstall">Install update</button>
+                        <button type="button" class="btn-secondary about-update-button" id="aboutUpdateCancel">Cancel</button>
+                    </div>
+                    <p>VinylPi64 will restart automatically. Use a trusted network.</p>
+                </form>
+                <noscript>Enable JavaScript to check for updates, or run scripts/update.sh on the Pi.</noscript>
+            </div>
         </div>
         <div class="about-grid">
             <div class="card about-compact-card">

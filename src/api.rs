@@ -380,6 +380,15 @@ async fn api(
         ("health", true, _, _) => {
             ok(json!({"ok":true,"version":env!("CARGO_PKG_VERSION"),"backend":"rust"}))
         }
+        ("update/status", true, _, _) => ok(crate::web_update::status(&app).await.map_err(gateway)?),
+        ("update/progress", true, _, _) => ok(crate::web_update::progress(&app.data)?),
+        ("update/install", _, true, _) => {
+            if !crate::web_update::authorized(&app.data, &headers) {
+                return Err(ApiError(StatusCode::FORBIDDEN, "Invalid update token".into()));
+            }
+            let commit = body["commit"].as_str().context("Missing target commit")?;
+            ok(crate::web_update::install(&app, commit).await?)
+        }
         ("config", true, _, _) => ok(app.config.get().public()),
         ("config", _, true, _) | ("config/reset", _, true, _) => {
             app.config.update(body, path.ends_with("reset"))?;

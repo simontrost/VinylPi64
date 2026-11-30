@@ -34,6 +34,8 @@ if [[ "${1:-}" != "--apply" ]]; then
   echo "Fetching $BRANCH..."
   git fetch --no-tags origin "$BRANCH"
   wanted="$(git rev-parse FETCH_HEAD)"
+  [[ -z "${VINYLPI_EXPECTED_UPDATE_COMMIT:-}" || "$wanted" == "$VINYLPI_EXPECTED_UPDATE_COMMIT" ]] \
+    || fail 'Master changed since the update check; check again'
 
   git merge-base --is-ancestor "$before" "$wanted" \
     || fail 'Remote is not a fast-forward'
@@ -55,6 +57,17 @@ wanted="$2"
 command -v flock >/dev/null || fail 'flock is required'
 exec 9>"$(git rev-parse --git-path vinylpi-update.lock)"
 flock -n 9 || fail 'Another update is running'
+before="$(git rev-parse HEAD)"
+[[ -z "$(git status --porcelain --untracked-files=no)" ]] || fail 'Tracked files are modified. Commit or stash them first'
+[[ -z "${VINYLPI_EXPECTED_UPDATE_COMMIT:-}" || "$wanted" == "$VINYLPI_EXPECTED_UPDATE_COMMIT" ]] \
+  || fail 'Unexpected target commit'
+
+# The independent web worker is deliberately non-interactive. Its sudoers rule
+# grants only these two exact systemctl operations; CLI behavior is unchanged.
+service_ctl=(sudo /usr/bin/systemctl)
+if [[ "${VINYLPI_WEB_UPDATE:-}" == 1 ]]; then
+  service_ctl=(sudo -n /usr/bin/systemctl)
+fi
 
 git merge-base --is-ancestor "$before" "$wanted" || fail 'Remote is not a fast-forward; refusing to update'
 echo "Requested commit: $wanted"
@@ -73,14 +86,14 @@ had_binary=false
 new_binary_installed=false
 rollback() {
   echo 'Update failed; restoring the previous binary and source checkout...' >&2
-  if $was_running; then sudo systemctl stop "$SERVICE" || true; fi
+  if $was_running; then "${service_ctl[@]}" stop "$SERVICE" || true; fi
   if [[ -n "$backup" && -f "$backup/vinylpi64.previous" ]]; then
     install -m 755 "$backup/vinylpi64.previous" "$BIN.restore" && mv -f "$BIN.restore" "$BIN" || true
   elif $new_binary_installed && ! $had_binary; then
     rm -f "$BIN"
   fi
   git reset --hard "$before" || true
-  if $was_running; then sudo systemctl start "$SERVICE" || true; fi
+  if $was_running; then "${service_ctl[@]}" start "$SERVICE" || true; fi
   echo 'Database state is not automatically reverted.' >&2
 }
 cleanup() {
@@ -91,6 +104,8 @@ cleanup() {
   exit "$result"
 }
 trap cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 # 404 means GitHub Actions has not yet finished publishing this push.
 curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
   --connect-timeout 10 --max-time 120 \
@@ -121,31 +136,36 @@ if ! $was_running && pgrep -u "$(id -u)" -x vinylpi64 >/dev/null; then
   fail 'A manually started Rust process is still running. Stop it with Ctrl+C first.'
 fi
 
-if $was_running; then
+if [[ "${VINYLPI_WEB_UPDATE:-}" == 1 ]]; then
+  $was_running || fail 'The VinylPi64 systemd service is not running'
+  sudo -n -l /usr/bin/systemctl stop "$SERVICE" >/dev/null \
+    && sudo -n -l /usr/bin/systemctl start "$SERVICE" >/dev/null \
+    || fail 'Web updater service permissions are missing; rerun install-web-updater.sh'
+elif $was_running; then
   sudo -v || fail 'sudo access is required to restart the Rust service'
 fi
 
 # Source and binary must have the same commit.
 # Only a temporary binary rollback copy is retained.
-echo 'Fast-forwarding source checkout...'
-git merge --ff-only "$wanted" || fail 'Git fast-forward failed; binary was not changed'
-updating=true
 mkdir -p "$(dirname "$BIN")"
-if $was_running; then
-  echo "Stopping $SERVICE for safe replacement..."
-  sudo systemctl stop "$SERVICE"
-fi
 if [[ -f "$BIN" ]]; then
   had_binary=true
   cp -p "$BIN" "$backup/vinylpi64.previous"
 fi
+updating=true
+if $was_running; then
+  echo "Stopping $SERVICE for safe replacement..."
+  "${service_ctl[@]}" stop "$SERVICE"
+fi
+echo 'Fast-forwarding source checkout...'
+git merge --ff-only "$wanted" || fail 'Git fast-forward failed; binary was not changed'
 install -m 755 "$stage/vinylpi64" "$BIN.new"
 mv -f "$BIN.new" "$BIN"
 new_binary_installed=true
 
 if $was_running; then
   echo "Starting $SERVICE..."
-  sudo systemctl start "$SERVICE" || fail 'New service failed to start'
+  "${service_ctl[@]}" start "$SERVICE" || fail 'New service failed to start'
   healthy=false
   for (( attempt=0; attempt<20; attempt++ )); do
     if ! systemctl is-active --quiet "$SERVICE"; then break; fi

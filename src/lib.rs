@@ -17,3 +17,4 @@ pub mod spotify;
 pub mod share;
 pub mod stats_search;
 pub mod uploads;
+mod web_update;

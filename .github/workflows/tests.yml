@@ -66,6 +66,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y pkg-config libasound2-dev
       - name: Compile natively on Linux ARM64
+        env:
+          VINYLPI_BUILD_COMMIT: ${{ github.sha }}
         run: cargo build --release --locked --target aarch64-unknown-linux-gnu
       - name: Package binary with commit identity and checksum
         shell: bash

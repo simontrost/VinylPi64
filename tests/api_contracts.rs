@@ -254,3 +254,22 @@ async fn recent_history_and_counter_edit_api_are_source_scoped_and_atomic() {
     assert_eq!(get(&server, "/api/stats?scope=vinyl").await.1["top_songs"][0]["count"], 1);
     server.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn web_update_requires_private_token_and_does_not_queue_unauthorized_requests() {
+    let (tmp, server) = app().await;
+    let dir = tmp.path().join(".web-update");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("token"), "a".repeat(64)).unwrap();
+    let (status, progress) = get(&server, "/api/update/progress").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(progress["state"], "idle");
+    let body = json!({"commit":"b".repeat(40)});
+    assert_eq!(post(&server, "/api/update/install", body.clone()).await.0, StatusCode::FORBIDDEN);
+    let (status, _) = request(&server, "POST", "/api/update/install", Some(body), &[
+        ("content-type", "application/json"), ("x-vinylpi-update-token", "wrong")
+    ]).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(!dir.join("request").exists());
+    server.shutdown().await.unwrap();
+}

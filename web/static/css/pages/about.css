@@ -89,3 +89,38 @@
     font-weight: 750;
     overflow-wrap: anywhere;
 }
+
+/* Software update status, within the existing version card. */
+.about-update-panel {
+    flex: 0 0 100%;
+    min-width: 0;
+    border-top: 1px solid var(--border);
+    margin-top: 6px;
+    padding-top: 14px;
+}
+.about-update-row { display: flex; align-items: center; gap: 12px; }
+.about-update-icon { width: 23px; height: 23px; flex: 0 0 23px; color: var(--purple); }
+.about-update-panel[data-state="available"] .about-update-icon,
+.about-update-panel[data-state="available"] #aboutUpdateStatus { color: var(--yellow); }
+.about-update-panel[data-state="error"] .about-update-icon,
+.about-update-panel[data-state="failed"] .about-update-icon { color: var(--danger); }
+.about-update-copy { flex: 1 1 auto; min-width: 0; }
+.about-update-copy strong { font-size: 14px; }
+.about-update-copy p, .about-update-form p {
+    margin: 4px 0 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+.about-update-actions, .about-update-input-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.about-update-button { min-height: 36px; padding: 8px 12px; font-size: 12px; white-space: nowrap; }
+.about-update-form { margin-top: 13px; }
+.about-update-form label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.about-update-input-row input { flex: 1 1 230px; width: auto; min-width: 0; min-height: 38px; }
+.about-update-panel [hidden] { display: none !important; }
+@media (max-width: 620px) {
+    .about-update-row { flex-wrap: wrap; }
+    .about-update-actions { flex: 0 0 100%; justify-content: flex-end; }
+    .about-update-input-row input { flex-basis: 100%; }
+}
