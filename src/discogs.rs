@@ -177,13 +177,44 @@ pub fn normalized(s: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
-/// Normalize aliases used by Shazam and Discogs for multi-part vinyl tracks.
-/// Do not discard part numbers: parts 1-5 must not match parts 6-9.
+/// Comparison-only normalization. Do not change the stored collection keys or
+/// the global song identity: existing databases need no re-index or migration.
+fn folded_key(value: &str) -> String {
+    use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+    let mut out = String::new();
+    for c in value.nfkd().flat_map(char::to_lowercase) {
+        if is_combining_mark(c) || matches!(c, '\'' | '’' | 'ʼ' | '‘') {
+            continue;
+        }
+        match c {
+            '&' => out.push_str(" and "),
+            c if c.is_alphanumeric() => out.push(c),
+            _ => out.push(' '),
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Ignore explicit mastering metadata, but never arbitrary dash suffixes,
+/// years, live versions or mixes (canonical_title is intentionally broader).
+fn strip_mastering(value: &str) -> &str {
+    static MASTERING: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)\s*(?:\s[-–—]\s*|[\(\[])\s*(?:\d{4}\s+)?(?:digital\s+)?remaster(?:ed)?(?:\s+(?:in\s+)?\d{4})?\s*[\)\]]?\s*$").unwrap()
+    });
+    let mut value = value.trim();
+    while let Some(m) = MASTERING.find(value) {
+        let base = value[..m.start()].trim();
+        if base.is_empty() { break; }
+        value = base;
+    }
+    value
+}
+
+/// Normalize aliases for multipart vinyl works without dropping part numbers.
 fn track_match_key(title: &str) -> String {
-    let normalized = normalized(title);
+    let key = folded_key(strip_mastering(title));
     let mut in_parts = false;
-    normalized
-        .split_whitespace()
+    key.split_whitespace()
         .map(|token| match token {
             "pt" | "pts" | "part" | "parts" => {
                 in_parts = true;
@@ -198,30 +229,61 @@ fn track_match_key(title: &str) -> String {
             "vii" if in_parts => "7",
             "viii" if in_parts => "8",
             "ix" if in_parts => "9",
+            "x" if in_parts => "10",
             _ => token,
         })
         .collect::<Vec<_>>()
         .join(" ")
 }
 
-/// Accept only tiny spelling errors in reasonably long titles. Album parts,
-/// track numbers and other numeric identifiers must never be fuzzy-matched.
-/// The caller must additionally verify the artist and an unambiguous release.
-fn small_title_typo(recognized: &str, collection: &str) -> Option<usize> {
-    let a = track_match_key(recognized);
-    let b = track_match_key(collection);
-    let (a, b) = (a.as_str(), b.as_str());
-    let a_numbers = a.split_whitespace().filter(|word| word.chars().any(|c| c.is_ascii_digit())).collect::<Vec<_>>();
-    let b_numbers = b.split_whitespace().filter(|word| word.chars().any(|c| c.is_ascii_digit())).collect::<Vec<_>>();
-    if a_numbers != b_numbers || a == b {
-        return None;
+fn featured(key: &str) -> (&str, Option<&str>) {
+    for (index, _) in key.match_indices(' ') {
+        let rest = &key[index + 1..];
+        for marker in ["feat ", "ft ", "featuring "] {
+            if let Some(credit) = rest.strip_prefix(marker)
+                && !credit.is_empty()
+            {
+                return (&key[..index], Some(credit));
+            }
+        }
     }
-    let (a, b) = (a.chars().collect::<Vec<_>>(), b.chars().collect::<Vec<_>>());
+    (key, None)
+}
+
+fn number_tokens(key: &str) -> Vec<&str> {
+    key.split_whitespace()
+        .filter(|word| word.chars().any(|c| c.is_numeric()))
+        .collect()
+}
+
+fn version_words(key: &str) -> Vec<&str> {
+    key.split_whitespace()
+        .filter(|word| matches!(*word, "live" | "remix" | "mix" | "edit" | "demo" | "acoustic" | "instrumental" | "radio" | "mono" | "stereo" | "version" | "reprise" | "remake" | "karaoke" | "extended"))
+        .collect()
+}
+
+fn compact(key: &str) -> String {
+    key.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+fn equivalent(a: &str, b: &str) -> bool {
+    !a.is_empty() && !b.is_empty() && number_tokens(a) == number_tokens(b)
+        && (a == b || (a.chars().count().min(b.chars().count()) >= 5 && compact(a) == compact(b)))
+}
+
+/// Bounded, Unicode-character Levenshtein similarity. Expensive comparisons
+/// are performed only for plausible artist/album/sequence candidates.
+fn relative_similarity(a: &str, b: &str, minimum: f64, min_length: usize) -> f64 {
+    if equivalent(a, b) { return 1.; }
+    if number_tokens(a) != number_tokens(b) || !version_words(a).is_empty() || !version_words(b).is_empty() {
+        return 0.;
+    }
+    let a = a.chars().collect::<Vec<_>>();
+    let b = b.chars().collect::<Vec<_>>();
     let longer = a.len().max(b.len());
-    let maximum = if longer >= 26 { 2 } else if longer >= 13 { 1 } else { 0 };
-    if maximum == 0 || a.len().abs_diff(b.len()) > maximum || longer > 160 {
-        return None;
-    }
+    if a.len().min(b.len()) < min_length || longer > 160 { return 0.; }
+    let maximum = ((1. - minimum) * longer as f64 + 1e-9).floor() as usize;
+    if maximum == 0 || a.len().abs_diff(b.len()) > maximum { return 0.; }
     let mut previous = (0..=b.len()).collect::<Vec<_>>();
     let mut current = vec![0; b.len() + 1];
     for (i, left) in a.iter().enumerate() {
@@ -233,19 +295,46 @@ fn small_title_typo(recognized: &str, collection: &str) -> Option<usize> {
                 .min(previous[j] + usize::from(left != right));
             row_min = row_min.min(current[j + 1]);
         }
-        if row_min > maximum {
-            return None;
-        }
+        if row_min > maximum { return 0.; }
         std::mem::swap(&mut previous, &mut current);
     }
-    (previous[b.len()] <= maximum).then_some(previous[b.len()])
+    if previous[b.len()] > maximum { return 0.; }
+    1. - previous[b.len()] as f64 / longer as f64
 }
 
-/// Shazam sometimes appends an anniversary number to an otherwise identical
-/// album (e.g. "Wish You Were Here 50"). That is not a different LP title.
+fn title_similarity(a: &str, b: &str, minimum: f64) -> f64 {
+    let (a, a_credit) = featured(a);
+    let (b, b_credit) = featured(b);
+    if let (Some(a), Some(b)) = (a_credit, b_credit)
+        && !equivalent(a, b)
+    {
+        return 0.;
+    }
+    // Do not merge distinct versions merely because their compact spelling matches.
+    if version_words(a) != version_words(b) { return 0.; }
+    relative_similarity(a, b, minimum, 10)
+}
+
+fn artist_similarity(wanted: &str, other: &str) -> f64 {
+    let other = folded_key(other);
+    if equivalent(wanted, &other) { return 1.; }
+    let (a, a_credit) = featured(wanted);
+    let (b, b_credit) = featured(&other);
+    if let (Some(a), Some(b)) = (a_credit, b_credit)
+        && !equivalent(a, b)
+    {
+        return 0.;
+    }
+    if equivalent(a, b) { return 0.98; }
+    relative_similarity(a, b, 0.90, 8)
+}
+
+/// Retain the existing anniversary aliases for compatibility, but preserve
+/// other numbers and explicit version names. Prefer the actual album spelling.
 fn album_match_key(album: &str) -> String {
-    let normalized = normalized(album);
-    let mut words = normalized.split_whitespace().collect::<Vec<_>>();
+    let clean = crate::model::canonical_album_name(album);
+    let key = folded_key(strip_mastering(&clean));
+    let mut words = key.split_whitespace().collect::<Vec<_>>();
     while words.last().is_some_and(|w| matches!(*w, "edition" | "anniversary")) {
         words.pop();
     }
@@ -255,14 +344,78 @@ fn album_match_key(album: &str) -> String {
     words.join(" ")
 }
 
-/// First few words only select SQL candidates; a complete normalized title
-/// comparison below is required to avoid false-positive release matches.
+fn album_similarity(wanted: &str, other: &str) -> f64 {
+    relative_similarity(wanted, &album_match_key(other), 0.90, 10)
+}
+
+/// Legacy stored SQL keys are still useful for a second, title-oriented search.
 fn track_search_prefix(title: &str) -> String {
-    normalized(title)
-        .split_whitespace()
-        .take(5)
-        .collect::<Vec<_>>()
-        .join(" ")
+    normalized(title).split_whitespace().take(5).collect::<Vec<_>>().join(" ")
+}
+
+#[derive(Clone, Copy)]
+struct MatchEvidence {
+    title: f64,
+    artist: f64,
+    album: f64,
+    sequence: bool,
+    score: f64,
+}
+
+struct MatchContext<'a> {
+    title: &'a str,
+    artist: &'a str,
+    album: &'a str,
+    old_id: Option<i64>,
+    old_idx: Option<i64>,
+    duration_ms: Option<i64>,
+}
+
+impl MatchContext<'_> {
+    fn score(&self, row: &Value) -> std::result::Result<MatchEvidence, &'static str> {
+        let artist = artist_similarity(self.artist, row["artist"].as_str().unwrap_or(""));
+        if artist < 0.90 { return Err("artist"); }
+        let album = album_similarity(self.album, row["release_title"].as_str().unwrap_or(""));
+        let sequence = self.old_id.is_some() && self.old_id == row["release_id"].as_i64()
+            && self.old_idx.is_some_and(|i| row["track_index"] == i || row["track_index"] == i + 1)
+            && (self.album.is_empty() || album >= 0.90);
+        let strong_context = artist >= 0.98 && album >= 0.90;
+        let prior_context = artist >= 0.98 && sequence && self.album.is_empty();
+        let minimum = if strong_context { 0.88 } else if prior_context { 0.92 } else { 1. };
+        let title = title_similarity(self.title, &track_match_key(row["title"].as_str().unwrap_or("")), minimum);
+        if title < minimum { return Err("title/context"); }
+        // Do not allow two weak metadata fields to corroborate each other.
+        if artist < 0.98 && (title != 1. || album != 1.) { return Err("artist context"); }
+        let duration_adjustment = match (self.duration_ms, row["duration_seconds"].as_i64()) {
+            (Some(ms), Some(seconds)) if ms > 0 && seconds > 0 => {
+                let a = ms as f64 / 1000.;
+                let b = seconds as f64;
+                let difference = (a - b).abs();
+                if difference <= 5. || difference / a.max(b) <= 0.05 { 0.015 }
+                else if difference > 20. && difference / a.max(b) > 0.25 {
+                    if title < 1. { return Err("duration"); }
+                    -0.035
+                } else { 0. }
+            }
+            _ => 0.,
+        };
+        // Missing album metadata is not evidence against a strong exact track.
+        // A recent same/next-track anchor can supply limited album context.
+        let album_evidence = if prior_context { 0.8 } else { album };
+        let sequence_bonus = if sequence { 0.04 } else { 0. };
+        let score = (0.55 * title + 0.25 * artist + 0.16 * album_evidence
+            + sequence_bonus + duration_adjustment).clamp(0., 1.);
+        Ok(MatchEvidence { title, artist, album, sequence, score })
+    }
+}
+
+fn ambiguous_match(best: MatchEvidence, other: MatchEvidence) -> bool {
+    // A genuinely exact track with at least as strong artist/album evidence
+    // wins over a nearby spelling; otherwise reject near-ties across tracks
+    // or pressings, since a wrong pressing corrupts subsequent predictions.
+    let exact_wins = best.title == 1. && other.title < 1.
+        && best.artist >= other.artist && best.album >= other.album;
+    !exact_wins && best.score - other.score < 0.035
 }
 
 fn artists(v: &Value) -> String {
@@ -812,98 +965,58 @@ impl Discogs {
         if !cfg.discogs.enabled {
             return Ok(());
         };
-        // Discogs uses labels such as "Parts I-V" while Shazam returns
-        // "Pts. 1-5". Strict SQL equality silently missed these releases.
         let title = normalized(&t.title);
         let prefix = track_search_prefix(&t.title);
-        let matches = self.db.query(
-            "SELECT t.*,r.title release_title,r.artist release_artist,r.cover_url,r.year,r.label,r.catalog_number FROM discogs_tracks t JOIN discogs_releases r USING(release_id) WHERE normalized_title=? OR replace(normalized_title,' ','')=replace(?,' ','') OR normalized_title LIKE ? LIMIT 500",
-            params![title, title, format!("{prefix}%")],
-        )?;
         let wanted_title = track_match_key(&t.title);
-        let wanted = normalized(&t.artist);
-        let old_id = previous
-            .and_then(|t| t.extra.get("discogs_release_id"))
-            .and_then(Value::as_i64);
-        let old_idx = previous
-            .and_then(|t| t.extra.get("discogs_track_index"))
-            .and_then(Value::as_i64);
-        let artist_matches = |v: &Value| {
-            let a = normalized(v["artist"].as_str().unwrap_or(""));
-            a == wanted || (!a.is_empty()
-                && wanted.len() > 3
-                && (a.contains(&wanted) || wanted.contains(&a)))
+        let wanted_artist = folded_key(&t.artist);
+        let wanted_album = t.album.as_deref().map(album_match_key).unwrap_or_default();
+        if wanted_title.is_empty() || wanted_artist.is_empty() { return Ok(()); }
+        let previous = previous.filter(|_| cfg.discogs.sequence_matching);
+        let old_id = previous.and_then(|t| t.extra.get("discogs_release_id")).and_then(Value::as_i64);
+        let old_idx = previous.and_then(|t| t.extra.get("discogs_track_index")).and_then(Value::as_i64);
+        let context = MatchContext {
+            title: &wanted_title, artist: &wanted_artist, album: &wanted_album,
+            old_id, old_idx, duration_ms: t.duration_ms,
         };
-        let exact = matches
-            .iter()
-            .filter_map(|v| {
-                if track_match_key(v["title"].as_str().unwrap_or("")) != wanted_title
-                    || !artist_matches(v)
-                {
-                    return None;
-                }
-                let sequence = cfg.discogs.sequence_matching
-                    && old_id == v["release_id"].as_i64()
-                    && old_idx.is_some_and(|i| v["track_index"] == i || v["track_index"] == i + 1);
-                let score = if sequence {
-                    1.0
-                } else if t.album.as_deref().is_some_and(|a| {
-                    album_match_key(a) == album_match_key(v["release_title"].as_str().unwrap_or(""))
-                }) {
-                    0.96
-                } else {
-                    0.80
-                };
-                Some((v, score))
-            })
-            .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
 
-        // An exact Discogs match always wins. For Shazam spelling errors, look
-        // only inside the already matched release (same/next track), or the
-        // explicitly identified album. Never guess from the global catalog.
-        let fuzzy_rows = if exact.is_none_or(|(_, score)| score < cfg.discogs.min_match_confidence)
-            && (old_id.is_some() || t.album.is_some())
-        {
-            self.db.query(
-                "SELECT t.*,r.title release_title,r.artist release_artist,r.cover_url,r.year,r.label,r.catalog_number FROM discogs_tracks t JOIN discogs_releases r USING(release_id) WHERE t.release_id=? OR t.normalized_artist=? LIMIT 3000",
-                params![old_id, wanted],
-            )?
-        } else {
-            Vec::new()
-        };
-        let mut fuzzy_choices = fuzzy_rows.iter().filter_map(|v| {
-            if !artist_matches(v) {
-                return None;
-            }
-            let same_release = old_id == v["release_id"].as_i64();
-            let near_previous = same_release && old_idx.is_some_and(|i| {
-                v["track_index"] == i || v["track_index"] == i + 1
-            });
-            let same_album = t.album.as_deref().is_some_and(|album| {
-                album_match_key(album) == album_match_key(v["release_title"].as_str().unwrap_or(""))
-            });
-            if !same_album && !(t.album.is_none() && near_previous) {
-                return None;
-            }
-            let distance = small_title_typo(&t.title, v["title"].as_str().unwrap_or(""))?;
-            Some((v, distance, if near_previous { 0 } else { 1 }))
+        // Album/artist-first search, using the current local collection. This
+        // also finds tracks whose title spelling would never match a SQL prefix.
+        // Scan only release metadata here; the track query fetches candidates
+        // from those releases and the independent title/artist search below.
+        let releases = self.db.query("SELECT release_id,title,artist FROM discogs_releases", [])?;
+        let release_ids = releases.iter().filter_map(|row| {
+            let id = row["release_id"].as_i64()?;
+            let artist = artist_similarity(&wanted_artist, row["artist"].as_str().unwrap_or(""));
+            let album = album_similarity(&wanted_album, row["title"].as_str().unwrap_or(""));
+            // Include compilations via the album path; the individual track's
+            // artist is checked below, not assumed from the release artist.
+            (Some(id) == old_id || artist >= 0.90 || album >= 0.90).then_some(id)
         }).collect::<Vec<_>>();
-        fuzzy_choices.sort_by_key(|(_, distance, priority)| (*distance, *priority));
-        let fuzzy = fuzzy_choices.first().and_then(|(best, distance, priority)| {
-            // A tie between different songs is ambiguous. Treat it as an
-            // unmatched Shazam result, rather than silently showing the wrong LP.
-            let ambiguous = fuzzy_choices.iter().skip(1).any(|(other, d, p)| {
-                d == distance && p == priority
-                    && track_match_key(other["title"].as_str().unwrap_or(""))
-                        != track_match_key(best["title"].as_str().unwrap_or(""))
-            });
-            (!ambiguous).then_some((*best, if *priority == 0 { 0.95 } else { 0.92 }))
-        });
-        let chosen = exact
-            .filter(|(_, score)| *score >= cfg.discogs.min_match_confidence)
-            .map(|(v, score)| (v, score, false))
-            .or_else(|| fuzzy.filter(|(_, score)| *score >= cfg.discogs.min_match_confidence)
-                .map(|(v, score)| (v, score, true)));
+        // json_each avoids SQLite's bound-parameter limit for large collections.
+        // No arbitrary LIMIT: it could hide a better or ambiguous candidate.
+        let matches = self.db.query(
+            "SELECT t.*,r.title release_title,r.artist release_artist,r.cover_url,r.year,r.label,r.catalog_number FROM discogs_tracks t JOIN discogs_releases r USING(release_id) WHERE t.release_id IN (SELECT value FROM json_each(?)) OR t.normalized_title=? OR replace(t.normalized_title,' ','')=replace(?,' ','') OR t.normalized_title LIKE ? OR t.normalized_artist=?",
+            params![serde_json::to_string(&release_ids)?, title, title, format!("{prefix}%"), normalized(&t.artist)],
+        )?;
+        let mut rejected = std::collections::BTreeMap::<&str, usize>::new();
+        let mut ranked = matches.iter().filter_map(|row| match context.score(row) {
+            Ok(evidence) => Some((row, evidence)),
+            Err(reason) => { *rejected.entry(reason).or_default() += 1; None }
+        }).collect::<Vec<_>>();
+        ranked.sort_by(|a, b| b.1.score.total_cmp(&a.1.score));
+        let best = ranked.first();
+        let ambiguous = best.is_some_and(|(_, evidence)| ranked.iter().skip(1).any(|(_, other)| ambiguous_match(*evidence, *other)));
+        let accepted = best.is_some_and(|(_, evidence)| evidence.score >= cfg.discogs.min_match_confidence) && !ambiguous;
+        if cfg.debug.logs {
+            let reason = if best.is_none() { "no eligible candidate" } else if ambiguous { "ambiguous candidates" } else if !accepted { "below minimum confidence" } else { "accepted" };
+            let top = ranked.iter().take(3).map(|(row, e)| format!(
+                "#{}:{} {} / {} [title {:.3}, artist {:.3}, album {:.3}, sequence {}, score {:.3}]",
+                row["release_id"], row["track_index"], row["release_title"], row["title"],
+                e.title, e.artist, e.album, e.sequence, e.score
+            )).collect::<Vec<_>>().join("; ");
+            self.db.log("DEBUG", &format!("Discogs match for {} – {} (album {:?}): {reason}; {} contextual releases, {} candidate tracks, {} eligible; rejected {:?}; minimum {:.3}; top: {top}", t.artist, t.title, t.album, release_ids.len(), matches.len(), ranked.len(), rejected, cfg.discogs.min_match_confidence));
+        }
+        let chosen = best.filter(|_| accepted).map(|(row, e)| (*row, e.score, e.title < 1.));
         if let Some((v, score, was_typo)) = chosen {
             let id = v["release_id"].as_i64().context("Release id")?;
             let index = v["track_index"].as_i64().context("Track index")?;
@@ -1338,9 +1451,118 @@ mod shazam_typo_tests {
 
     #[test]
     fn short_titles_and_numbered_parts_do_not_fuzzy_match() {
-        assert_eq!(small_title_typo("One", "On"), None);
-        assert_eq!(small_title_typo("Part 1", "Part 2"), None);
-        assert_eq!(small_title_typo("The Man's Too Stong", "The Man's Too Strong"), Some(1));
-        assert_eq!(small_title_typo("Why Worry", "Why Hurry"), None);
+        let sim = |a: &str, b: &str| title_similarity(&track_match_key(a), &track_match_key(b), 0.88);
+        assert_eq!(sim("One", "On"), 0.);
+        assert_eq!(sim("Part 1", "Part 2"), 0.);
+        assert!(sim("The Man's Too Stong", "The Man's Too Strong") > 0.9);
+        assert_eq!(sim("Why Worry", "Why Hurry"), 0.);
+    }
+}
+
+#[cfg(test)]
+mod contextual_matching_tests {
+    use super::*;
+
+    fn fixture() -> (tempfile::TempDir, Discogs, Config) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("context.db")).unwrap();
+        let mut cfg = Config::default();
+        cfg.discogs.enabled = true;
+        (dir, Discogs::new(reqwest::Client::new(), db), cfg)
+    }
+
+    fn release(d: &Discogs, id: i64, album: &str, artist: &str, tracks: &[(&str, &str, i64)]) {
+        d.db.with(|c| {
+            c.execute("INSERT INTO discogs_releases(release_id,title,artist) VALUES(?,?,?)", params![id,album,artist])?;
+            for (index, (title, artist, duration)) in tracks.iter().enumerate() {
+                let index = index as i64 + 1;
+                c.execute("INSERT INTO discogs_tracks(release_id,track_index,position,side,title,artist,duration_seconds,normalized_title,normalized_artist) VALUES(?,?,?,'A',?,?,?,?,?)", params![id,index,format!("A{index}"),title,artist,duration,normalized(title),normalized(artist)])?;
+            }
+            Ok(())
+        }).unwrap();
+    }
+
+    fn track(title: &str, artist: &str, album: Option<&str>) -> Track {
+        Track { title: title.into(), artist: artist.into(), album: album.map(str::to_owned), ..Default::default() }
+    }
+
+    #[test]
+    fn album_first_finds_two_edit_variant_without_prior_track() {
+        let (_dir, d, cfg) = fixture();
+        release(&d, 1, "A Fictional Record", "Example Artist", &[("Neverevercominghome", "Example Artist", 190)]);
+        let mut recognized = track("Neverevacominghome", "Example Artist", Some("A Fictional Record"));
+        d.enrich(&mut recognized, &cfg, None).unwrap();
+        assert_eq!(recognized.extra["discogs_release_id"], 1);
+        assert_eq!(recognized.title, "Neverevercominghome");
+        assert_eq!(recognized.extra["shazam_original_title"], "Neverevacominghome");
+        assert_eq!(recognized.duration_ms, Some(190_000));
+        // Missing or conflicting album context must not permit the same fuzzy match.
+        for album in [None, Some("An Unrelated Album")] {
+            let mut recognized = track("Neverevacominghome", "Example Artist", album);
+            d.enrich(&mut recognized, &cfg, None).unwrap();
+            assert!(!recognized.extra.contains_key("discogs_release_id"));
+        }
+    }
+
+    #[test]
+    fn aliases_match_even_when_stored_sql_keys_differ() {
+        let (_dir, d, cfg) = fixture();
+        release(&d, 2, "Échos & Rêves", "Élan Ensemble", &[("Don't Stop – 2011 Remaster", "Élan Ensemble", 200)]);
+        let mut recognized = track("Dont Stop", "Elan Ensemble", Some("Echos and Reves (Deluxe Edition)"));
+        d.enrich(&mut recognized, &cfg, None).unwrap();
+        assert_eq!(recognized.extra["discogs_release_id"], 2);
+        assert_eq!(recognized.title, "Don't Stop – 2011 Remaster");
+        let sim = |a: &str,b: &str| title_similarity(&track_match_key(a), &track_match_key(b), 0.88);
+        assert_eq!(sim("Rock & Roll", "Rock and Roll"), 1.);
+        assert_eq!(sim("Check-In / Check-Out", "Check In Check Out"), 1.);
+        assert_eq!(sim("A Song feat. Guest", "A Song (Featuring Guest)"), 1.);
+        assert_eq!(sim("A Song feat. Guest", "A Song (Featuring Other)"), 0.);
+        assert_eq!(sim("Some Song - Live", "Some Song"), 0.);
+        assert_eq!(sim("Some Song (First Remix)", "Some Song (Other Remix)"), 0.);
+        assert_eq!(sim("Some Song (Part II)", "Some Song (Part III)"), 0.);
+        assert_eq!(sim("Some Song (2024)", "Some Song (2025)"), 0.);
+    }
+
+    #[test]
+    fn exact_title_path_finds_compilation_without_album_metadata() {
+        let (_dir, d, cfg) = fixture();
+        release(&d, 3, "Collected Works", "Various", &[("A Particular Song", "Example Artist", 180)]);
+        let mut recognized = track("A Particular Song", "Example Artist", Some("Original Single"));
+        d.enrich(&mut recognized, &cfg, None).unwrap();
+        assert_eq!(recognized.extra["discogs_release_id"], 3);
+    }
+
+    #[test]
+    fn near_equal_pressings_require_context_and_sequence_is_optional() {
+        let (_dir, d, mut cfg) = fixture();
+        for id in [4, 5] {
+            release(&d, id, "Shared Album", "Example Artist", &[("First Song", "Example Artist", 180), ("Second Song", "Example Artist", 190)]);
+        }
+        let mut recognized = track("Second Song", "Example Artist", Some("Shared Album"));
+        d.enrich(&mut recognized, &cfg, None).unwrap();
+        assert!(!recognized.extra.contains_key("discogs_release_id"));
+        let mut previous = track("First Song", "Example Artist", Some("Shared Album"));
+        previous.extra.insert("discogs_release_id".into(), json!(5));
+        previous.extra.insert("discogs_track_index".into(), json!(1));
+        d.enrich(&mut recognized, &cfg, Some(&previous)).unwrap();
+        assert_eq!(recognized.extra["discogs_release_id"], 5);
+        cfg.discogs.sequence_matching = false;
+        let mut unanchored = track("Second Song", "Example Artist", Some("Shared Album"));
+        d.enrich(&mut unanchored, &cfg, Some(&previous)).unwrap();
+        assert!(!unanchored.extra.contains_key("discogs_release_id"));
+    }
+
+    #[test]
+    fn duration_and_confidence_can_reject_fuzzy_match() {
+        let (_dir, d, mut cfg) = fixture();
+        release(&d, 6, "A Fictional Record", "Example Artist", &[("Neverevercominghome", "Example Artist", 190)]);
+        let mut recognized = track("Neverevacominghome", "Example Artist", Some("A Fictional Record"));
+        recognized.duration_ms = Some(60_000);
+        d.enrich(&mut recognized, &cfg, None).unwrap();
+        assert!(!recognized.extra.contains_key("discogs_release_id"));
+        recognized.duration_ms = None;
+        cfg.discogs.min_match_confidence = 0.99;
+        d.enrich(&mut recognized, &cfg, None).unwrap();
+        assert!(!recognized.extra.contains_key("discogs_release_id"));
     }
 }
