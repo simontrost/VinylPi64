@@ -768,6 +768,46 @@ impl Discogs {
             }
             tx.execute("UPDATE discogs_sync_state SET username=?,status='ready',message='Collection synchronized',last_error=NULL,releases_count=?,tracks_count=?,failed_releases=0,last_synced_at=strftime('%s','now'),updated_at=strftime('%s','now') WHERE id=1",params![username,releases.len() as i64,total])?;tx.commit()?;Ok(())})
     }
+    /// Infer only the immediate next track on the same physical side, using
+    /// the exact already matched release rather than a new catalog search.
+    pub(crate) fn predicted_next(&self, previous: &Track) -> Result<Option<Track>> {
+        let Some(id) = previous.extra.get("discogs_release_id").and_then(Value::as_i64) else { return Ok(None) };
+        let Some(index) = previous.extra.get("discogs_track_index").and_then(Value::as_i64) else { return Ok(None) };
+        let data = self.tracklist(id)?;
+        let Some(tracks) = data["tracks"].as_array() else { return Ok(None) };
+        let Some(current) = tracks.iter().find(|r| r["track_index"].as_i64() == Some(index)) else { return Ok(None) };
+        let Some(next) = tracks.iter().find(|r| r["track_index"].as_i64() == Some(index + 1)) else { return Ok(None) };
+        let Some(side) = current["side"].as_str().filter(|s| !s.is_empty()) else { return Ok(None) };
+        if next["side"].as_str() != Some(side) { return Ok(None); }
+        let Some(title) = next["title"].as_str().filter(|s| !s.trim().is_empty()) else { return Ok(None) };
+        let mut track = Track {
+            title: title.to_owned(),
+            artist: next["artist"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or(&previous.artist).to_owned(),
+            album: previous.album.clone(),
+            cover_url: previous.cover_url.clone(),
+            duration_ms: next["duration_seconds"].as_i64().filter(|d| *d > 0 && *d <= 1800).map(|d| d * 1000),
+            ..Default::default()
+        };
+        if track.identity() == previous.identity() { return Ok(None); }
+        for key in ["release_id", "cover_url", "year", "label", "catalog_number", "track_count", "side_track_count"] {
+            let key = format!("discogs_{key}");
+            if let Some(value) = previous.extra.get(&key) { track.extra.insert(key, value.clone()); }
+        }
+        for key in ["position", "side", "track_index"] {
+            track.extra.insert(format!("discogs_{key}"), next[key].clone());
+        }
+        if let Some(number) = previous.extra.get("discogs_side_track_number").and_then(Value::as_i64) {
+            track.extra.insert("discogs_side_track_number".into(), json!(number + 1));
+        }
+        if let Some(following) = tracks.iter().find(|r| r["track_index"].as_i64() == Some(index + 2)) {
+            for key in ["title", "artist", "position", "side"] {
+                track.extra.insert(format!("discogs_expected_next_{key}"), following[key].clone());
+            }
+        }
+        track.extra.insert("discogs_match_source".into(), json!("sequence_inferred"));
+        track.extra.insert("recognition_source".into(), json!("predicted"));
+        Ok(Some(track))
+    }
     pub fn enrich(&self, t: &mut Track, cfg: &Config, previous: Option<&Track>) -> Result<()> {
         if !cfg.discogs.enabled {
             return Ok(());

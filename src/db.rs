@@ -265,31 +265,67 @@ impl Db {
         }
     }
     pub fn record_play(&self, mode: Mode, t: &Track, new_album: bool) -> Result<()> {
+        self.record_play_event(mode, t, new_album, None, false).map(|_| ())
+    }
+    pub(crate) fn record_prediction(&self, t: &Track, count: bool) -> Result<i64> {
+        if count {
+            return self.record_play_event(Mode::Vinyl, t, false, None, true).map(|(id, _)| id);
+        }
+        self.with(|c| {
+            c.execute("INSERT INTO playback_events(source,event_type,occurred_at,song_key,artist,title,album,recognition_source,cover_url) VALUES('vinyl','prediction',?,?,?,?,?,'predicted',?)", params![Utc::now().timestamp(),t.key(Mode::Vinyl),t.artist,t.title,t.album,t.cover_url])?;
+            Ok(c.last_insert_rowid())
+        })
+    }
+    /// Upgrade an event only after the normal consecutive Shazam confirmation.
+    /// Return whether this confirmation newly added a play (and its duration).
+    pub(crate) fn confirm_prediction(&self, t: &Track, new_album: bool, id: i64) -> Result<bool> {
+        self.record_play_event(Mode::Vinyl, t, new_album, Some(id), false).map(|(_, counted)| counted)
+    }
+    fn record_play_event(&self, mode: Mode, t: &Track, new_album: bool, prediction_id: Option<i64>, predicted: bool) -> Result<(i64, bool)> {
         ensure!(mode != Mode::Off, "Cannot record playback for Off");
         let year = Local::now().year();
         let now = Utc::now().timestamp();
         let key = t.key(mode);
         let source = mode.as_str();
         self.with(|c|{let tx=c.transaction()?;
-            if mode==Mode::Vinyl {
+            let prediction = if let Some(id) = prediction_id {
+                tx.query_row("SELECT id,event_type,song_key FROM playback_events WHERE id=? AND source='vinyl' AND recognition_source='predicted'", [id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))).optional()?
+            } else { None };
+            let already_counted = prediction.as_ref().is_some_and(|(_, kind, _)| kind == "play");
+            // Counted predictions already own a song key, even if a later real
+            // match uses slightly different casing. Preserve that attribution.
+            let key = if already_counted { prediction.as_ref().expect("counted prediction").2.clone() } else { key };
+            if !already_counted && mode==Mode::Vinyl {
                 tx.execute("INSERT INTO songs(song_key,artist,title,album,cover_url,genre,shazam_track_id,shazam_artist_id,duration_ms,play_count) VALUES(?,?,?,?,?,?,?,?,?,1) ON CONFLICT(song_key) DO UPDATE SET play_count=play_count+1,album=COALESCE(excluded.album,songs.album),cover_url=COALESCE(excluded.cover_url,songs.cover_url),genre=COALESCE(excluded.genre,songs.genre),duration_ms=COALESCE(excluded.duration_ms,songs.duration_ms),updated_at=strftime('%s','now')",params![key,t.artist,t.title,t.album,t.cover_url,t.genre,t.track_id,t.artist_id,t.duration_ms])?;
                 tx.execute("INSERT INTO artist_totals(artist,play_count) VALUES(?,1) ON CONFLICT(artist) DO UPDATE SET play_count=play_count+1",[&t.artist])?;
-                if new_album && let Some(album)=&t.album {
-                    tx.execute("INSERT INTO album_sessions(album,session_count) VALUES(?,1) ON CONFLICT(album) DO UPDATE SET session_count=session_count+1",[album])?;
-                    tx.execute("INSERT INTO album_covers(album,artist,play_count,cover_url) VALUES(?,?,1,?) ON CONFLICT(album) DO UPDATE SET play_count=play_count+1,cover_url=COALESCE(excluded.cover_url,album_covers.cover_url)",params![album,t.artist,t.cover_url])?;
-                }
-            }else{
+            } else if mode == Mode::Spotify {
                 tx.execute("INSERT INTO spotify_songs(track_id,artist,title,artist_id,album,cover_url,genre,duration_ms,play_count) VALUES(?,?,?,?,?,?,?,?,1) ON CONFLICT(track_id) DO UPDATE SET play_count=play_count+1,cover_url=COALESCE(excluded.cover_url,spotify_songs.cover_url),genre=COALESCE(excluded.genre,spotify_songs.genre),updated_at=strftime('%s','now')",params![key,t.artist,t.title,t.artist_id,t.album,t.cover_url,t.genre,t.duration_ms])?;
                 tx.execute("INSERT INTO spotify_artist_totals(artist,play_count) VALUES(?,1) ON CONFLICT(artist) DO UPDATE SET play_count=play_count+1",[&t.artist])?;
                 if let Some(a)=&t.album{tx.execute("INSERT INTO spotify_album_totals(album,artist,cover_url,play_count) VALUES(?,?,?,1) ON CONFLICT(album) DO UPDATE SET play_count=play_count+1,cover_url=COALESCE(excluded.cover_url,spotify_album_totals.cover_url)",params![a,t.artist,t.cover_url])?;}
             }
-            tx.execute("INSERT INTO yearly_plays(source,year,song_key,artist,title,album,count) VALUES(?,?,?,?,?,?,1) ON CONFLICT(source,year,song_key) DO UPDATE SET count=count+1",params![source,year,key,t.artist,t.title,t.album])?;
-            tx.execute("INSERT INTO playback_events(source,event_type,occurred_at,song_key,artist,title,album) VALUES(?,'play',?,?,?,?,?)",params![source,now,key,t.artist,t.title,t.album])?;
+            if mode == Mode::Vinyl && new_album && let Some(album)=&t.album {
+                tx.execute("INSERT INTO album_sessions(album,session_count) VALUES(?,1) ON CONFLICT(album) DO UPDATE SET session_count=session_count+1",[album])?;
+                tx.execute("INSERT INTO album_covers(album,artist,play_count,cover_url) VALUES(?,?,1,?) ON CONFLICT(album) DO UPDATE SET play_count=play_count+1,cover_url=COALESCE(excluded.cover_url,album_covers.cover_url)",params![album,t.artist,t.cover_url])?;
+            }
+            if !already_counted {
+                tx.execute("INSERT INTO yearly_plays(source,year,song_key,artist,title,album,count) VALUES(?,?,?,?,?,?,1) ON CONFLICT(source,year,song_key) DO UPDATE SET count=count+1",params![source,year,key,t.artist,t.title,t.album])?;
+            }
+            let event_id = if let Some((id, _, _)) = prediction {
+                if already_counted {
+                    tx.execute("UPDATE playback_events SET recognition_source='predicted_confirmed',cover_url=COALESCE(?,cover_url) WHERE id=?", params![t.cover_url,id])?;
+                } else {
+                    tx.execute("UPDATE playback_events SET event_type='play',recognition_source='predicted_confirmed',song_key=?,artist=?,title=?,album=?,cover_url=? WHERE id=?", params![key,t.artist,t.title,t.album,t.cover_url,id])?;
+                }
+                id
+            } else {
+                tx.execute("INSERT INTO playback_events(source,event_type,occurred_at,song_key,artist,title,album,recognition_source,cover_url) VALUES(?,'play',?,?,?,?,?,?,?)",params![source,now,key,t.artist,t.title,t.album,if predicted { "predicted" } else if mode==Mode::Vinyl { "shazam" } else { "spotify" },t.cover_url])?;
+                tx.last_insert_rowid()
+            };
             if (new_album || mode==Mode::Spotify) && let Some(a)=&t.album {
                 tx.execute("INSERT INTO yearly_albums(source,year,album,count) VALUES(?,?,?,1) ON CONFLICT(source,year,album) DO UPDATE SET count=count+1",params![source,year,a])?;
                 if mode==Mode::Vinyl{tx.execute("INSERT INTO playback_events(source,event_type,occurred_at,album,song_key) VALUES('vinyl','album_session',?,?,?)",params![now,a,key])?;}
             }
-            tx.commit()?;Ok(())
+            tx.commit()?;Ok((event_id, !already_counted))
         })
     }
     /// Delete exactly the persisted source-specific song identities selected in
@@ -578,11 +614,13 @@ impl Db {
         ensure!(offset <= 100_000 && (1..=100).contains(&limit), "invalid_pagination");
         self.with(|c| {
             let mut events = rows(c, "SELECT e.id,e.source,e.occurred_at,e.artist,e.title,e.album,
-                    COALESCE(CASE WHEN e.source='vinyl' THEN s.cover_url ELSE sp.cover_url END,'') cover_url
+                    COALESCE(e.recognition_source, CASE WHEN e.source='vinyl' THEN 'shazam' ELSE 'spotify' END) recognition_source,
+                    e.event_type='play' counted_in_stats,
+                    COALESCE(CASE WHEN e.source='vinyl' THEN s.cover_url ELSE sp.cover_url END,e.cover_url,'') cover_url
                 FROM playback_events e
                 LEFT JOIN songs s ON e.source='vinyl' AND e.song_key=s.song_key
                 LEFT JOIN spotify_songs sp ON e.source='spotify' AND e.song_key=sp.track_id
-                WHERE e.event_type='play' AND (?='combined' OR e.source=?)
+                WHERE e.event_type IN ('play','prediction') AND (?='combined' OR e.source=?)
                 ORDER BY e.occurred_at DESC,e.id DESC LIMIT ? OFFSET ?",
                 params![scope,scope,limit+1,offset])?;
             let has_more = events.len() > limit;
@@ -792,5 +830,33 @@ mod tests {
                     .is_empty()
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod prediction_history_tests {
+    use super::*;
+
+    #[test]
+    fn history_only_predictions_and_counted_predictions_upgrade_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("predictions.db")).unwrap();
+        let track = Track { artist: "Artist".into(), title: "First prediction".into(), album: Some("Album".into()), ..Default::default() };
+        let event = db.record_prediction(&track, false).unwrap();
+        let recent = db.recent_plays("vinyl", 0, 10).unwrap();
+        assert_eq!(recent["items"][0]["recognition_source"], "predicted");
+        assert_eq!(recent["items"][0]["counted_in_stats"], 0);
+        assert!(db.query("SELECT * FROM songs", []).unwrap().is_empty());
+        assert!(db.confirm_prediction(&track, false, event).unwrap());
+        let recent = db.recent_plays("vinyl", 0, 10).unwrap();
+        assert_eq!(recent["items"].as_array().unwrap().len(), 1);
+        assert_eq!(recent["items"][0]["recognition_source"], "predicted_confirmed");
+        assert_eq!(recent["items"][0]["counted_in_stats"], 1);
+        let second = Track { title: "Second prediction".into(), ..track };
+        let event = db.record_prediction(&second, true).unwrap();
+        assert!(!db.confirm_prediction(&second, false, event).unwrap());
+        let recent = db.recent_plays("vinyl", 0, 10).unwrap();
+        assert_eq!(recent["items"].as_array().unwrap().len(), 2);
+        assert_eq!(db.query("SELECT SUM(play_count) n FROM songs", []).unwrap()[0]["n"], 2);
     }
 }

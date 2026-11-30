@@ -1,0 +1,112 @@
+//! Physical audio-state estimation, independent of Shazam requests.
+use crate::config::Behavior;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum AudioState {
+    #[default]
+    Unknown,
+    Idle,
+    Music,
+    Quiet,
+    Runout,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Snapshot {
+    pub state: AudioState,
+    // Changes on loss of contact or discontinuity: invalidate prediction anchors.
+    pub generation: u64,
+    // A sustained quiet groove followed by music is possible track-boundary evidence.
+    pub transition: u64,
+}
+
+#[derive(Default)]
+pub(crate) struct Analysis {
+    levels: std::collections::VecDeque<f64>,
+    quiet_seconds: f64,
+    raw_music: bool,
+    raw_quiet: f64,
+    raw_return: f64,
+    pub snapshot: Snapshot,
+}
+
+impl Analysis {
+    pub fn reset(&mut self) {
+        let generation = self.snapshot.generation.wrapping_add(1);
+        *self = Self::default();
+        self.snapshot.generation = generation;
+    }
+
+    pub fn observe(&mut self, level: f64, seconds: f64, cfg: &Behavior) -> Snapshot {
+        if level >= cfg.runout_max_dbfs {
+            self.raw_return += seconds;
+            if self.raw_return >= 1. {
+                if self.raw_music && self.raw_quiet >= 1. {
+                    self.snapshot.transition = self.snapshot.transition.wrapping_add(1);
+                }
+                self.raw_music = true;
+                self.raw_quiet = 0.;
+            }
+        } else if level >= cfg.runout_min_dbfs {
+            self.raw_return = 0.;
+            self.raw_quiet += seconds;
+        } else {
+            self.raw_return = 0.;
+            self.raw_quiet = 0.;
+            self.raw_music = false;
+        }
+        self.levels.push_back(level);
+        if self.levels.len() > 10 { self.levels.pop_front(); }
+        // Do not infer a groove from a single click at the start of capture.
+        if self.levels.len() < 10 { return self.snapshot; }
+        let mut sorted = self.levels.iter().copied().collect::<Vec<_>>();
+        sorted.sort_by(f64::total_cmp);
+        let median = (sorted[4] + sorted[5]) / 2.;
+        let state = if median < cfg.runout_min_dbfs {
+            if self.snapshot.state != AudioState::Idle {
+                self.snapshot.generation = self.snapshot.generation.wrapping_add(1);
+            }
+            self.raw_music = false;
+            self.raw_quiet = 0.;
+            self.quiet_seconds = 0.;
+            AudioState::Idle
+        } else if median >= cfg.runout_max_dbfs {
+            self.quiet_seconds = 0.;
+            AudioState::Music
+        } else {
+            self.quiet_seconds += seconds;
+            if cfg.runout_enabled && self.quiet_seconds >= cfg.runout_confirm_seconds {
+                self.raw_music = false;
+                self.raw_quiet = 0.;
+                AudioState::Runout
+            } else {
+                AudioState::Quiet
+            }
+        };
+        self.snapshot.state = state;
+        self.snapshot
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn distinguishes_idle_music_and_sustained_groove_with_clicks() {
+        let mut cfg = crate::config::Config::default().behavior;
+        cfg.runout_enabled = true;
+        cfg.runout_confirm_seconds = 5.;
+        let mut a = Analysis::default();
+        for _ in 0..10 { a.observe(-65., 0.5, &cfg); }
+        assert_eq!(a.snapshot.state, AudioState::Idle);
+        for _ in 0..10 { a.observe(-20., 0.5, &cfg); }
+        assert_eq!(a.snapshot.state, AudioState::Music);
+        for i in 0..20 { a.observe(if i % 5 == 0 { -25. } else { -47. }, 0.5, &cfg); }
+        assert_eq!(a.snapshot.state, AudioState::Runout);
+        for _ in 0..10 { a.observe(-65., 0.5, &cfg); }
+        assert_eq!(a.snapshot.state, AudioState::Idle);
+        cfg.runout_enabled = false;
+        for _ in 0..30 { a.observe(-47., 0.5, &cfg); }
+        assert_eq!(a.snapshot.state, AudioState::Quiet);
+    }
+}

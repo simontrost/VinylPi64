@@ -106,7 +106,14 @@
     "vinyl_audio_sleep_enabled": true,
     "vinyl_audio_sleep_threshold_dbfs": -61.0,
     "vinyl_audio_sleep_confirm_seconds": 30.0,
-    "stats_min_consecutive": 3
+    "stats_min_consecutive": 3,
+    "predictive_recognition_enabled": false,
+    "prediction_count_stats": false,
+    "prediction_min_failures": 2,
+    "runout_enabled": false,
+    "runout_min_dbfs": -60.0,
+    "runout_max_dbfs": -40.0,
+    "runout_confirm_seconds": 15.0
   },
   "pixoo_automations": {
     "turn_on_on_start": false,

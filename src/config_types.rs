@@ -146,6 +146,13 @@ pub struct Behavior {
     pub vinyl_audio_sleep_threshold_dbfs: f64,
     pub vinyl_audio_sleep_confirm_seconds: f64,
     pub stats_min_consecutive: f64,
+    pub predictive_recognition_enabled: bool,
+    pub prediction_count_stats: bool,
+    pub prediction_min_failures: f64,
+    pub runout_enabled: bool,
+    pub runout_min_dbfs: f64,
+    pub runout_max_dbfs: f64,
+    pub runout_confirm_seconds: f64,
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
 }

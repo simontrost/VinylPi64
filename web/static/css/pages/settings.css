@@ -2346,3 +2346,13 @@ body.mobile-display-preview-open {
         text-align: center;
     }
 }
+
+/* Audio calibration uses the existing settings form and native modal focus. */
+.audio-calibration-dialog { width: min(92vw, 560px); max-height: 85vh; overflow: auto; padding: 1.5rem; border: 1px solid #666; border-radius: 12px; background: #232329; color: #eee; }
+.audio-calibration-dialog::backdrop { background: rgba(0,0,0,.72); }
+.audio-calibration-dialog progress { width: 100%; }
+.audio-calibration-dialog .calibration-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1.25rem; }
+.audio-calibration-dialog p { line-height: 1.5; }
+.audio-calibration-dialog .calibration-warning { color: #e6b65b; }
+.audio-calibration-dialog dl { display: grid; grid-template-columns: 1fr auto; gap: .5rem; }
+.audio-calibration-dialog dd { margin: 0; font-variant-numeric: tabular-nums; }

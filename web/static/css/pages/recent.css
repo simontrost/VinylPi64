@@ -32,3 +32,5 @@
     .recent-meta { gap: 5px; }
     .recent-time { font-size: 11px; }
 }
+
+.recent-source--predicted { color: #e6b65b; border-color: #9c7538; }

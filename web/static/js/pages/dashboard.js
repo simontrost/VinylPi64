@@ -686,7 +686,7 @@ function renderStatus(status) {
     } else {
         setText(
             "now-playing-label",
-            CURRENT_TRACK.discogsMatchSource === "sequence_inferred" ? "Likely playing" : "Now playing",
+            status.runout_detected ? "Turn record · run-out groove" : status.recognition_source === "predicted" ? "Predicted track" : status.recognition_source === "unconfirmed" ? "Waiting for recognition" : CURRENT_TRACK.discogsMatchSource === "sequence_inferred" ? "Likely playing" : "Now playing",
         );
         setText("song-artist", CURRENT_TRACK.artist || "Unknown artist");
         setText("song-title", CURRENT_TRACK.title || "Unknown title");

@@ -1450,7 +1450,13 @@ async function loadConfig() {
     const preferredCover = discogs.cover_source === "discogs" ? "discogs" : "shazam";
     document.querySelector(`input[name="discogsCoverSource"][value="${preferredCover}"]`).checked = true;
     document.getElementById("discogsSequenceMatching").checked = discogs.sequence_matching !== false;
-    document.getElementById("discogsInferNext").checked = discogs.infer_unrecognized_next !== false;
+    document.getElementById("discogsInferNext").checked = behavior.predictive_recognition_enabled === true;
+    document.getElementById("predictionCountStats").checked = behavior.prediction_count_stats === true;
+    document.getElementById("predictionMinFailures").value = behavior.prediction_min_failures ?? 2;
+    document.getElementById("runoutEnabled").checked = behavior.runout_enabled === true;
+    document.getElementById("runoutMin").value = behavior.runout_min_dbfs ?? -60;
+    document.getElementById("runoutMax").value = behavior.runout_max_dbfs ?? -40;
+    document.getElementById("runoutConfirm").value = behavior.runout_confirm_seconds ?? 15;
     document.getElementById("discogsVinylOnly").checked = discogs.vinyl_only !== false;
     document.getElementById("discogsMinConfidence").value = discogs.min_match_confidence ?? 0.72;
 
@@ -1669,7 +1675,18 @@ document.getElementById("settings-form").addEventListener("submit", async (e) =>
     discogs.cover_source = document.querySelector('input[name="discogsCoverSource"]:checked')?.value === "discogs"
         ? "discogs" : "shazam";
     discogs.sequence_matching = document.getElementById("discogsSequenceMatching").checked;
-    discogs.infer_unrecognized_next = document.getElementById("discogsInferNext").checked;
+    behavior.predictive_recognition_enabled = document.getElementById("discogsInferNext").checked;
+    behavior.prediction_count_stats = document.getElementById("predictionCountStats").checked;
+    behavior.prediction_min_failures = document.getElementById("predictionMinFailures").valueAsNumber;
+    behavior.runout_enabled = document.getElementById("runoutEnabled").checked;
+    behavior.runout_min_dbfs = document.getElementById("runoutMin").valueAsNumber;
+    behavior.runout_max_dbfs = document.getElementById("runoutMax").valueAsNumber;
+    behavior.runout_confirm_seconds = document.getElementById("runoutConfirm").valueAsNumber;
+    if (![behavior.runout_min_dbfs, behavior.runout_max_dbfs, behavior.runout_confirm_seconds, behavior.prediction_min_failures].every(Number.isFinite)
+        || behavior.runout_min_dbfs >= behavior.runout_max_dbfs) {
+        showToast("Run-out lower threshold must be below its upper threshold. Check numeric settings.", true);
+        return;
+    }
     discogs.vinyl_only = document.getElementById("discogsVinylOnly").checked;
     discogs.min_match_confidence = Math.min(
         0.95,

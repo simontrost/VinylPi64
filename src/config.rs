@@ -137,6 +137,8 @@ impl Config {
             );
         }
         for (name, n) in [
+            ("run-out lower", self.behavior.runout_min_dbfs),
+            ("run-out upper / music", self.behavior.runout_max_dbfs),
             ("wake", self.behavior.vinyl_auto_wake_threshold_dbfs),
             ("sleep", self.behavior.vinyl_audio_sleep_threshold_dbfs),
             ("pickup start", self.audio.pickup_usage.start_threshold_dbfs),
@@ -144,6 +146,11 @@ impl Config {
         ] {
             range(name, n, -120., 0.)?;
         }
+        ensure!(self.behavior.runout_min_dbfs < self.behavior.runout_max_dbfs,
+            "Run-out lower threshold must be below upper threshold");
+        range("run-out confirmation", self.behavior.runout_confirm_seconds, 5., 120.)?;
+        range("prediction failures", self.behavior.prediction_min_failures, 1., 30.)?;
+        ensure!(self.behavior.prediction_min_failures.fract() == 0., "Prediction failures must be an integer");
         for n in [
             self.behavior.vinyl_auto_wake_confirm_seconds,
             self.behavior.vinyl_audio_sleep_confirm_seconds,

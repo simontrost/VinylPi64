@@ -395,6 +395,35 @@ async fn api(
             app.display.refresh();
             ok(json!({"ok":true,"display_refresh_requested":true}))
         }
+        ("audio-calibration/start", _, true, _) => {
+            if !cfg!(target_os = "linux") {
+                return Err(ApiError(StatusCode::SERVICE_UNAVAILABLE, "Audio calibration requires Linux/ALSA".into()));
+            }
+            let id = app.engine.audio_service.start_calibration()?;
+            if let Err(e) = app.engine.set_mode(Mode::Off).await {
+                app.engine.audio_service.end_calibration(id);
+                return Err(e.into());
+            }
+            ok(json!({"ok":true,"session":id.to_string()}))
+        }
+        ("audio-calibration/measure", _, true, _) => {
+            let id = uuid::Uuid::parse_str(body["session"].as_str().context("Missing calibration session")?).map_err(anyhow::Error::from)?;
+            let seconds = body["seconds"].as_u64().context("Missing measurement duration")?;
+            let cfg = app.config.get();
+            let levels = app.engine.audio_service.measure(id, &cfg.audio, seconds).await?;
+            // Reject measurements if the audio input was changed during the step.
+            let current = app.config.get();
+            if current.audio.device_name_contains != cfg.audio.device_name_contains
+                || current.audio.sample_rate != cfg.audio.sample_rate || current.audio.channels != cfg.audio.channels {
+                return Err(ApiError(StatusCode::BAD_REQUEST, "Audio input changed; repeat calibration".into()));
+            }
+            ok(json!({"ok":true,"levels":levels,"device":cfg.audio.device_name_contains,"sample_rate":cfg.audio.sample_rate,"channels":cfg.audio.channels}))
+        }
+        ("audio-calibration/end", _, true, _) => {
+            let id = uuid::Uuid::parse_str(body["session"].as_str().context("Missing calibration session")?).map_err(anyhow::Error::from)?;
+            app.engine.audio_service.end_calibration(id);
+            ok(json!({"ok":true}))
+        }
         ("audio-devices", true, _, _) => ok(
             json!({"ok":true,"devices":crate::audio::devices().map_err(|e|ApiError(StatusCode::SERVICE_UNAVAILABLE,e.to_string()))?}),
         ),
@@ -734,7 +763,7 @@ async fn api(
         }
         ("stats/events", true, _, _) => {
             let (scope, year) = filter(&q)?;
-            let events=app.db.query("SELECT source,event_type,occurred_at,artist,title,album FROM playback_events WHERE (?='combined' OR source=?) AND (? IS NULL OR CAST(strftime('%Y',occurred_at,'unixepoch','localtime') AS INTEGER)=?) ORDER BY occurred_at DESC LIMIT 200",rusqlite::params![scope,scope,year,year])?;
+            let events=app.db.query("SELECT source,event_type,occurred_at,artist,title,album FROM playback_events WHERE event_type!='prediction' AND (?='combined' OR source=?) AND (? IS NULL OR CAST(strftime('%Y',occurred_at,'unixepoch','localtime') AS INTEGER)=?) ORDER BY occurred_at DESC LIMIT 200",rusqlite::params![scope,scope,year,year])?;
             ok(
                 json!({"events":events,"legacy_year":2026,"note":"Pre-migration aggregates were assigned to 2026 without individual timestamps."}),
             )

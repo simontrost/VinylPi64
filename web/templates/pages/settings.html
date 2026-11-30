@@ -3,12 +3,13 @@
 {% block title %}VinylPi Settings{% endblock %}
 
 {% block page_styles %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/settings.css') }}?v=20261125-rgb-animation">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/settings.css') }}?v=20261130-audio-calibration">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/audio_devices.css') }}?v=20261028-audio-simple">
 {% endblock %}
 
 {% block page_scripts %}
-    <script src="{{ url_for('static', filename='js/pages/settings.js') }}?v=20261125-rgb-animation" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/settings.js') }}?v=20261130-audio-calibration" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/audio_calibration.js') }}" defer></script>
     <script src="{{ url_for('static', filename='js/pages/spotify_settings.js') }}?v=20261028-alsa3" defer></script>
 {% endblock %}
 
@@ -212,6 +213,30 @@
                                 </div>
                                 <div class="form-hint">Start threshold must be higher than stop threshold. Set both below the run-out groove level and above the level with the stylus lifted. Short quiet gaps are counted only if audio resumes before the grace period expires.</div>
                             </div>
+                        </div>
+                        <div class="form-group">
+                            <div class="group-title">Run-out groove detection</div>
+                            <div class="form-row"><label for="runoutEnabled">Detect run-out groove</label><input id="runoutEnabled" type="checkbox"></div>
+                            <div class="form-row"><label for="runoutMin">Lower threshold (dBFS)</label><input id="runoutMin" type="number" min="-120" max="0" step="0.5"></div>
+                            <div class="form-row"><label for="runoutMax">Upper threshold / music (dBFS)</label><input id="runoutMax" type="number" min="-120" max="0" step="0.5"></div>
+                            <div class="form-row"><label for="runoutConfirm">Confirmation (seconds)</label><input id="runoutConfirm" type="number" min="5" max="120" step="0.5"></div>
+                            <div class="form-hint">Uses a five-second rolling median. Sustained groove noise between the thresholds shows the turn-record fallback in Vinyl mode. The upper threshold also gates track predictions. Quiet music may resemble a run-out groove.</div>
+                        </div>
+                        <div class="form-group">
+                            <div class="group-title">Audio calibration</div>
+                            <div class="form-hint">Measure the selected audio input in four physical states and calculate recommended thresholds. Recognition pauses during the wizard.</div>
+                            <button type="button" id="openAudioCalibration">Start setup wizard</button>
+                            <dialog id="audioCalibrationDialog" class="audio-calibration-dialog">
+                                <h2>Audio calibration</h2>
+                                <p id="calibrationStep"></p>
+                                <p id="calibrationInstructions" aria-live="polite"></p>
+                                <progress id="calibrationProgress" value="0" max="100" hidden></progress>
+                                <div id="calibrationResults" aria-live="polite"></div>
+                                <div class="calibration-actions">
+                                    <button type="button" id="calibrationCancel">Cancel</button>
+                                    <button type="button" id="calibrationNext">Start</button>
+                                </div>
+                            </dialog>
                         </div>
                     </div>
                 </section>
@@ -566,7 +591,10 @@
                                 
                                 <div class="form-row"><label for="discogsSequenceMatching">Use record sequence</label><input type="checkbox" id="discogsSequenceMatching"></div>
                                 
-                                <div class="form-row"><label for="discogsInferNext">Estimate an unrecognized next track (not yet supported in Rust)</label><input type="checkbox" id="discogsInferNext" disabled title="Retained for migration compatibility; Rust does not yet infer missing tracks"></div>
+                                <div class="form-row"><label for="discogsInferNext">Predict unrecognized next track</label><input type="checkbox" id="discogsInferNext"></div>
+                                <div class="form-row"><label for="predictionMinFailures">Minimum failed recognitions</label><input id="predictionMinFailures" type="number" min="1" max="30" step="1"></div>
+                                <div class="form-row"><label for="predictionCountStats">Include predictions in statistics</label><input id="predictionCountStats" type="checkbox"></div>
+                                <div class="form-hint">Requires a confirmed collection match, music activity and timing or transition evidence. Predicts at most one next track on the same side. Shazam continues in the background. Predictions are marked in history regardless of the statistics setting.</div>
                                 
                                 <div class="form-row"><label for="discogsVinylOnly">Import vinyl releases only</label><input type="checkbox" id="discogsVinylOnly"></div>
                                 <div class="form-row"><label for="discogsMinConfidence">Minimum confidence</label><input type="number" id="discogsMinConfidence" min="0.5" max="0.95" step="0.01"></div>

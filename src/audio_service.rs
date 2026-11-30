@@ -1,6 +1,7 @@
 //! One continuous PCM stream shared by recognition, wake and pickup tracking.
 use crate::{
     audio::{self, AudioFrame},
+    audio_analysis::Snapshot,
     config::{Audio, ConfigStore},
     db::Db,
     model::Mode,
@@ -26,12 +27,68 @@ enum Event {
 
 pub(crate) struct AudioService {
     events: broadcast::Sender<Event>,
+    pub(crate) analysis: watch::Sender<Snapshot>,
+    pub(crate) calibration: watch::Sender<Option<uuid::Uuid>>,
+    measurement: tokio::sync::Mutex<()>,
 }
 
 impl AudioService {
     pub fn new() -> Arc<Self> {
         let (events, _) = broadcast::channel(16);
-        Arc::new(Self { events })
+        let (analysis, _) = watch::channel(Snapshot::default());
+        let (calibration, _) = watch::channel(None);
+        Arc::new(Self { events, analysis, calibration, measurement: tokio::sync::Mutex::new(()) })
+    }
+
+    pub fn snapshot(&self) -> Snapshot { *self.analysis.borrow() }
+
+    pub fn start_calibration(self: &Arc<Self>) -> Result<uuid::Uuid> {
+        let id = uuid::Uuid::new_v4();
+        ensure!(self.calibration.send_if_modified(|active| {
+            if active.is_some() { return false; }
+            *active = Some(id);
+            true
+        }), "Another calibration session is active");
+        let service = self.clone();
+        // Bound abandoned browser sessions; no permanent configuration changes.
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(900)).await;
+            service.end_calibration(id);
+        });
+        Ok(id)
+    }
+
+    pub fn end_calibration(&self, id: uuid::Uuid) {
+        self.calibration.send_if_modified(|active| {
+            if *active != Some(id) { return false; }
+            *active = None;
+            true
+        });
+    }
+
+    pub async fn measure(&self, id: uuid::Uuid, cfg: &Audio, seconds: u64) -> Result<Vec<f64>> {
+        ensure!((10..=60).contains(&seconds), "Measurement must be 10–60 seconds");
+        let _lock = self.measurement.try_lock().context("Another measurement is running")?;
+        let mut session = self.calibration.subscribe();
+        ensure!(*session.borrow_and_update() == Some(id), "Calibration session expired");
+        let mut rx = self.events.subscribe();
+        let key = input_key(cfg);
+        tokio::time::timeout(Duration::from_secs(seconds + 12), async {
+            let mut levels = Vec::new();
+            let mut duration = 0.;
+            let mut previous = None;
+            while duration < seconds as f64 {
+                let frame = tokio::select! {
+                    result = Self::frame(&mut rx, &key) => result?,
+                    _ = session.changed() => bail!("Calibration cancelled"),
+                };
+                ensure!(previous.is_none_or(|seq| frame.sequence == seq + 1), "Audio discontinuity; retry this step");
+                previous = Some(frame.sequence);
+                duration += frame.samples.len() as f64 / frame.rate as f64 / frame.channels as f64;
+                levels.push(frame.level);
+            }
+            Ok(levels)
+        }).await.context("Calibration measurement timed out")?
     }
 
     async fn frame(rx: &mut broadcast::Receiver<Event>, key: &InputKey) -> Result<Arc<AudioFrame>> {
@@ -53,7 +110,7 @@ impl AudioService {
 
     /// Collect a fresh recognition sample (not stale pre-mode-change audio).
     /// A missing block aborts the sample rather than joining unrelated PCM.
-    pub async fn capture(&self, cfg: &Audio, seconds: f64, wav_path: String) -> Result<Vec<i16>> {
+    pub async fn capture(&self, cfg: &Audio, seconds: f64, wav_path: String) -> Result<(Vec<i16>, f64)> {
         let (pcm, rate, channels) = tokio::time::timeout(Duration::from_secs_f64(seconds + 8.), async {
             let mut rx = self.events.subscribe();
             let key = input_key(cfg);
@@ -80,7 +137,8 @@ impl AudioService {
             {
                 tracing::warn!(%error, "Unable to write debug WAV");
             }
-            audio::mono_16k(&pcm, rate, channels)
+            let level = audio::dbfs(&pcm);
+            (audio::mono_16k(&pcm, rate, channels), level)
         }).await.context("Audio resampling task failed")
     }
 }
@@ -132,6 +190,10 @@ impl AudioService {
     pub async fn run(self: Arc<Self>, config: Arc<ConfigStore>, db: Db, mut mode: watch::Receiver<Mode>, cancel: CancellationToken) {
         use tokio::sync::mpsc;
         let mut changes = config.tx.subscribe();
+        let mut calibration = self.calibration.subscribe();
+        let mut analysis = crate::audio_analysis::Analysis::default();
+        let mut analysis_config = None;
+        let mut previous_frame = None;
         let mut pending = 0.;
         let mut failures = 0u32;
         let mut last_warning: Option<std::time::Instant> = None;
@@ -141,13 +203,15 @@ impl AudioService {
             if cancel.is_cancelled() { break; }
             let cfg = changes.borrow_and_update().clone();
             let current_mode = *mode.borrow_and_update();
-            if !needed(&cfg, current_mode) {
+            let calibrating = calibration.borrow_and_update().is_some();
+            if !needed(&cfg, current_mode) && !calibrating {
                 failures = 0;
                 last_warning = None;
                 tokio::select! {
                     _ = cancel.cancelled() => break,
                     _ = changes.changed() => {},
                     _ = mode.changed() => {},
+                    _ = calibration.changed() => {},
                     _ = ticker.tick() => flush(&db, &mut pending),
                 }
                 continue;
@@ -168,7 +232,7 @@ impl AudioService {
                     _ = cancel.cancelled() => break,
                     _ = changes.changed() => {
                         let cfg = changes.borrow_and_update().clone();
-                        if !needed(&cfg, *mode.borrow()) || input_key(&cfg.audio) != *key {
+                        if (!needed(&cfg, *mode.borrow()) && calibration.borrow().is_none()) || input_key(&cfg.audio) != *key {
                             break;
                         }
                         let updated = pickup_key(&cfg.audio);
@@ -181,8 +245,14 @@ impl AudioService {
                         }
                     },
                     _ = mode.changed() => {
-                        if !needed(&changes.borrow(), *mode.borrow_and_update()) { break; }
+                        if !needed(&changes.borrow(), *mode.borrow_and_update()) && calibration.borrow().is_none() { break; }
                         // A source change alone must not reset pickup or reopen USB.
+                    },
+                    _ = calibration.changed() => {
+                        let active = calibration.borrow_and_update().is_some();
+                        pickup = PickupMeter::default();
+                        flush(&db, &mut pending);
+                        if !active && !needed(&changes.borrow(), *mode.borrow()) { break; }
                     },
                     result = &mut worker => {
                         worker_finished = true;
@@ -196,8 +266,23 @@ impl AudioService {
                         break;
                     },
                     Some(frame) = rx.recv() => {
-                        let cfg = changes.borrow().audio.pickup_usage.clone();
-                        pending += pickup.observe(&frame, &cfg);
+                        let cfg = changes.borrow().clone();
+                        let behavior = &cfg.behavior;
+                        let key_analysis = (behavior.runout_enabled, behavior.runout_min_dbfs, behavior.runout_max_dbfs, behavior.runout_confirm_seconds);
+                        if analysis_config != Some(key_analysis) || previous_frame.is_some_and(|seq| frame.sequence != seq + 1) {
+                            analysis.reset();
+                            analysis_config = Some(key_analysis);
+                        }
+                        previous_frame = Some(frame.sequence);
+                        let snapshot = analysis.observe(frame.level, frame.seconds(), behavior);
+                        self.analysis.send_if_modified(|old| {
+                            if *old == snapshot { return false; }
+                            *old = snapshot;
+                            true
+                        });
+                        if calibration.borrow().is_none() {
+                            pending += pickup.observe(&frame, &cfg.audio.pickup_usage);
+                        }
                         let _ = self.events.send(Event::Frame(key.clone(), Arc::new(frame)));
                         failures = 0;
                         last_warning = None;
@@ -211,6 +296,9 @@ impl AudioService {
             if !worker_finished && tokio::time::timeout(Duration::from_secs(2), &mut worker).await.is_err() {
                 tracing::warn!("Timed out waiting for ALSA stream to release USB input");
             }
+            analysis.reset();
+            previous_frame = None;
+            self.analysis.send_replace(analysis.snapshot);
             // Don't count unresolved grace time or unknown capture gaps.
             flush(&db, &mut pending);
             if cancel.is_cancelled() { break; }
@@ -228,6 +316,7 @@ impl AudioService {
                         _ = cancel.cancelled() => break 'service,
                         _ = changes.changed() => break,
                         _ = mode.changed() => break,
+                        _ = calibration.changed() => break,
                         _ = tokio::time::sleep_until(until) => break,
                         _ = ticker.tick() => flush(&db, &mut pending),
                     }
@@ -326,7 +415,7 @@ mod tests {
             })));
         }
         let result = task.await.unwrap().unwrap();
-        assert_eq!(result, vec![123; 16000]);
+        assert_eq!(result.0, vec![123; 16000]);
     }
 
     #[tokio::test]
