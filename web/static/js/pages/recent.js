@@ -81,11 +81,16 @@ document.addEventListener("DOMContentLoaded", () => {
         time.textContent = timeFormatter.format(date);
         const source = document.createElement("span");
         source.className = `recent-source recent-source--${item.source === "spotify" ? "spotify" : "vinyl"}`;
-        source.textContent = item.recognition_source === "predicted"
-            ? (item.counted_in_stats ? "Predicted · counted" : "Predicted · history only")
-            : item.recognition_source === "predicted_confirmed" ? "Predicted · confirmed"
-            : item.source === "spotify" ? "Spotify" : "Vinyl";
-        if (item.recognition_source === "predicted") source.classList.add("recent-source--predicted");
+        source.textContent = item.source === "spotify" ? "Spotify" : "Vinyl";
+        if (item.source !== "spotify" && item.recognition_source === "predicted") {
+            source.title = "Predicted track (not yet confirmed)";
+            source.setAttribute("aria-label", "Vinyl, predicted track (not yet confirmed)");
+            const icon = document.createElement("span");
+            icon.className = "recent-prediction-icon";
+            icon.setAttribute("aria-hidden", "true");
+            icon.textContent = "✧";
+            source.append(icon);
+        }
         meta.append(time, source);
         row.append(cover, copy, meta);
         return row;

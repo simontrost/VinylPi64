@@ -41,3 +41,6 @@ rust-*.log
 .pytest_cache/
 # Runtime state and private credentials never belong in Git
 /data/
+
+# development under windwows
+*.ps1

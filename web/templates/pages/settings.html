@@ -3,12 +3,13 @@
 {% block title %}VinylPi Settings{% endblock %}
 
 {% block page_styles %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/settings.css') }}?v=20261130-audio-calibration">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/settings.css') }}?v=20261201-settings-help">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/audio_devices.css') }}?v=20261028-audio-simple">
 {% endblock %}
 
 {% block page_scripts %}
     <script src="{{ url_for('static', filename='js/pages/settings.js') }}?v=20261130-prediction-timeline" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/settings_help.js') }}?v=20261201" defer></script>
     <script src="{{ url_for('static', filename='js/pages/audio_calibration.js') }}?v=20261130-power-prediction" defer></script>
     <script src="{{ url_for('static', filename='js/pages/spotify_settings.js') }}?v=20261028-alsa3" defer></script>
 {% endblock %}
@@ -89,7 +90,7 @@
                         <div class="form-group">
                             <div class="group-title">Recording</div>
                             <div class="form-row">
-                                <label for="audioDeviceName">Input device</label>
+                                <div class="setting-field-label"><label for="audioDeviceName">Input device</label> <button type="button" class="setting-help" aria-label="Help: Input device" data-setting-help="Select the USB audio input used for recognition and audio monitoring. Automatic mode detects a USB input."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                 <div class="audio-device-control">
                                     <select id="audioDeviceName" class="pixoo-select">
                                         <option value="">Automatic (detect USB input)</option>
@@ -119,8 +120,7 @@
                             <div class="adaptive-sample-block">
                                 <div class="adaptive-sample-header">
                                     <div>
-                                        <div class="adaptive-sample-title">Adaptive sample duration</div>
-                                        <div class="adaptive-sample-subtitle">Use longer samples after failed recognition attempts.</div>
+                                        <div class="adaptive-sample-title">Adaptive sample duration <button type="button" class="setting-help" aria-label="Help: Adaptive sample duration" data-setting-help="Use longer samples after failed recognition attempts."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                     </div>
                                     <label class="adaptive-toggle-label" for="adaptiveSampleEnabled">
                                         <span>Enabled</span>
@@ -133,7 +133,6 @@
                                         <div class="adaptive-stage-index">1</div>
                                         <div class="adaptive-stage-copy">
                                             <label for="audioSampleSeconds">Initial attempt</label>
-                                            <span>Default sample length.</span>
                                         </div>
                                         <div class="adaptive-stage-input">
                                             <input type="number" id="audioSampleSeconds" step="0.1" min="1">
@@ -148,7 +147,6 @@
                                             <div class="adaptive-stage-index">2</div>
                                             <div class="adaptive-stage-copy">
                                                 <label for="adaptiveSampleFirstFailure">Second attempt</label>
-                                                <span>After the first failed attempt.</span>
                                             </div>
                                             <div class="adaptive-stage-input">
                                                 <input type="number" id="adaptiveSampleFirstFailure" step="0.5" min="0.5" max="30">
@@ -162,7 +160,6 @@
                                             <div class="adaptive-stage-index">3</div>
                                             <div class="adaptive-stage-copy">
                                                 <label for="adaptiveSampleLaterFailures">Further attempts</label>
-                                                <span>After repeated failed attempts.</span>
                                             </div>
                                             <div class="adaptive-stage-input">
                                                 <input type="number" id="adaptiveSampleLaterFailures" step="0.5" min="0.5" max="30">
@@ -171,14 +168,13 @@
                                         </div>
                                     </div>
                                 </div>
-
                             </div>
                             <div class="form-row audio-sample-rate-row">
-                                <label for="audioSampleRate">Sample rate</label>
+                                <div class="setting-field-label"><label for="audioSampleRate">Sample rate</label> <button type="button" class="setting-help" aria-label="Help: Sample rate" data-setting-help="Input sample rate in Hz. Use a rate supported by the selected audio device."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                 <input type="number" id="audioSampleRate">
                             </div>
                             <div class="form-row">
-                                <label for="audioChannels">Channels</label>
+                                <div class="setting-field-label"><label for="audioChannels">Channels</label> <button type="button" class="setting-help" aria-label="Help: Channels" data-setting-help="Number of input channels. Choose a format supported by the device."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                 <input type="number" id="audioChannels" min="1" max="2">
                             </div>
                         </div>
@@ -186,8 +182,7 @@
                         <div class="form-group">
                             <div class="setting-group-header">
                                 <div>
-                                    <div class="group-title">Pickup usage</div>
-                                    <div class="setting-group-copy">Estimate stylus contact time from USB audio, even when recognition is Off or Spotify is active.</div>
+                                    <div class="group-title">Pickup usage <button type="button" class="setting-help" aria-label="Help: Pickup usage" data-setting-help="Estimate stylus contact time from USB audio, even when recognition is Off or Spotify is active."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                 </div>
                                 <label class="setting-toggle-label" for="pickupUsageEnabled">
                                     <span>Enabled</span>
@@ -196,35 +191,33 @@
                             </div>
                             <div data-setting-row="pickup-usage-details">
                                 <div class="form-row">
-                                    <label for="pickupStartThreshold">Start threshold (dBFS)</label>
+                                    <div class="setting-field-label"><label for="pickupStartThreshold">Start threshold (dBFS)</label> <button type="button" class="setting-help" aria-label="Help: Start threshold (dBFS)" data-setting-help="Start counting stylus contact above this level. Set it above the lifted-stylus noise and below the run-out groove level. It must be higher than the stop threshold."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                     <input type="number" id="pickupStartThreshold" min="-100" max="-1" step="0.5">
                                 </div>
                                 <div class="form-row">
-                                    <label for="pickupStopThreshold">Stop threshold (dBFS)</label>
+                                    <div class="setting-field-label"><label for="pickupStopThreshold">Stop threshold (dBFS)</label> <button type="button" class="setting-help" aria-label="Help: Stop threshold (dBFS)" data-setting-help="Stop counting after the signal stays below this level for the grace period. Set it above lifted-stylus noise and below the run-out groove level and start threshold."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                     <input type="number" id="pickupStopThreshold" min="-120" max="-1" step="0.5">
                                 </div>
                                 <div class="form-row">
-                                    <label for="pickupStartConfirmSeconds">Start confirmation (seconds)</label>
+                                    <div class="setting-field-label"><label for="pickupStartConfirmSeconds">Start confirmation (seconds)</label> <button type="button" class="setting-help" aria-label="Help: Start confirmation (seconds)" data-setting-help="How long audio must exceed the start threshold before stylus contact is confirmed."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                     <input type="number" id="pickupStartConfirmSeconds" min="0.1" max="120" step="0.1">
                                 </div>
                                 <div class="form-row">
-                                    <label for="pickupStopConfirmSeconds">Stop grace period (seconds)</label>
+                                    <div class="setting-field-label"><label for="pickupStopConfirmSeconds">Stop grace period (seconds)</label> <button type="button" class="setting-help" aria-label="Help: Stop grace period (seconds)" data-setting-help="Quiet gaps count only if audio resumes before this time expires. Lifting the stylus does not add the full grace period to usage."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                     <input type="number" id="pickupStopConfirmSeconds" min="0.1" max="600" step="0.1">
                                 </div>
-                                <div class="form-hint">Start threshold must be higher than stop threshold. Set both below the run-out groove level and above the level with the stylus lifted. Short quiet gaps are counted only if audio resumes before the grace period expires.</div>
                             </div>
                         </div>
                         <div class="form-group">
-                            <div class="group-title">Run-out groove detection</div>
+                            <div class="group-title">Run-out groove detection <button type="button" class="setting-help" aria-label="Help: Run-out groove detection" data-setting-help="Uses a five-second rolling median. Sustained groove noise between the thresholds shows the turn-record fallback in Vinyl mode. The upper threshold also gates track predictions. Quiet music may resemble a run-out groove."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                             <div class="form-row"><label for="runoutEnabled">Detect run-out groove</label><input id="runoutEnabled" type="checkbox"></div>
-                            <div class="form-row"><label for="runoutMin">Lower threshold (dBFS)</label><input id="runoutMin" type="number" min="-120" max="0" step="0.5"></div>
-                            <div class="form-row"><label for="runoutMax">Upper threshold / music (dBFS)</label><input id="runoutMax" type="number" min="-120" max="0" step="0.5"></div>
-                            <div class="form-row"><label for="runoutConfirm">Confirmation (seconds)</label><input id="runoutConfirm" type="number" min="5" max="120" step="0.5"></div>
-                            <div class="form-hint">Uses a five-second rolling median. Sustained groove noise between the thresholds shows the turn-record fallback in Vinyl mode. The upper threshold also gates track predictions. Quiet music may resemble a run-out groove.</div>
+                            <div class="form-row"><div class="setting-field-label"><label for="runoutMin">Lower threshold (dBFS)</label> <button type="button" class="setting-help" aria-label="Help: Lower threshold (dBFS)" data-setting-help="Lower boundary for groove noise. Below this level, the signal is treated as too quiet for run-out detection."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input id="runoutMin" type="number" min="-120" max="0" step="0.5"></div>
+                            <div class="form-row"><div class="setting-field-label"><label for="runoutMax">Upper threshold / music (dBFS)</label> <button type="button" class="setting-help" aria-label="Help: Upper threshold / music (dBFS)" data-setting-help="Upper boundary for groove noise. Higher levels indicate music and also gate track predictions. Quiet music can resemble groove noise."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input id="runoutMax" type="number" min="-120" max="0" step="0.5"></div>
+                            <div class="form-row"><div class="setting-field-label"><label for="runoutConfirm">Confirmation (seconds)</label> <button type="button" class="setting-help" aria-label="Help: Confirmation (seconds)" data-setting-help="How long the smoothed level must indicate groove noise before showing the turn-record fallback."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input id="runoutConfirm" type="number" min="5" max="120" step="0.5"></div>
                         </div>
                         <div class="form-group">
-                            <div class="group-title">Audio calibration</div>
-                            <div class="form-hint">Measure the selected audio input in four physical states and calculate recommended thresholds. Recognition pauses during the wizard.</div>
+                            <div class="group-title">Audio calibration <button type="button" class="setting-help" aria-label="Help: Audio calibration" data-setting-help="Measure the selected audio input in four physical states and calculate recommended thresholds. Recognition pauses during the wizard."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
+
                             <button type="button" id="openAudioCalibration">Start setup wizard</button>
                             <dialog id="audioCalibrationDialog" class="audio-calibration-dialog">
                                 <h2>Audio calibration</h2>
@@ -316,7 +309,6 @@
                                         <div class="display-range-label"><label for="imageLineSpacingMargin">Text line gap</label><output id="imageLineSpacingMarginValue" for="imageLineSpacingMargin">3 px</output></div>
                                         <input type="range" id="imageLineSpacingMargin" min="0" max="8" step="1">
                                     </div>
-                                    
                                 </div>
 
                                 <div class="form-group">
@@ -363,7 +355,7 @@
                                 </div>
 
                                 <div class="form-group">
-                                    <div class="group-title">Album artwork</div>
+                                    <div class="group-title">Album artwork <button type="button" class="setting-help" aria-label="Help: Album artwork" data-setting-help="Discogs artwork is used when a matching record cover is available."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                     <div class="form-row cover-source-row">
                                         <span id="discogsCoverSourceLabel" class="cover-source-label">Preferred album cover</span>
                                         <div class="cover-source-segmented" role="radiogroup" aria-labelledby="discogsCoverSourceLabel">
@@ -371,7 +363,6 @@
                                             <label><input type="radio" name="discogsCoverSource" value="discogs"><span>Discogs</span></label>
                                         </div>
                                     </div>
-                                    <div class="form-hint">Discogs artwork is used when a matching record cover is available.</div>
                                 </div>
 
                                 <div class="form-group">
@@ -402,8 +393,7 @@
                             <div class="form-group fallback-option">
                                 <div class="setting-group-header">
                                     <div>
-                                        <div class="group-title">No song fallback</div>
-                                        <div class="setting-group-copy">Shown after repeated recognition failures when no side change is expected.</div>
+                                        <div class="group-title">No song fallback <button type="button" class="setting-help" aria-label="Help: No song fallback" data-setting-help="Shown after repeated recognition failures when no side change is expected."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                     </div>
                                     <label class="setting-toggle-label" for="fallbackEnabled">
                                         <span>Enabled</span>
@@ -425,8 +415,7 @@
                             <div class="form-group fallback-option">
                                 <div class="setting-group-header">
                                     <div>
-                                        <div class="group-title">Turn-record fallback</div>
-                                        <div class="setting-group-copy">Shown for paired side changes such as A → B, C → D or E → F.</div>
+                                        <div class="group-title">Turn-record fallback <button type="button" class="setting-help" aria-label="Help: Turn-record fallback" data-setting-help="Shown for paired side changes such as A → B, C → D or E → F."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                     </div>
                                     <label class="setting-toggle-label" for="sideFlipEnabled">
                                         <span>Enabled</span>
@@ -448,8 +437,7 @@
 
                         <div class="form-group" data-setting-row="fallback-shared-details">
                             <div class="group-title">Activation</div>
-                            <div class="form-row"><label for="fallbackAllowedFailures">Show after failed recognitions</label><input type="number" id="fallbackAllowedFailures" min="1"></div>
-                            
+                            <div class="form-row"><div class="setting-field-label"><label for="fallbackAllowedFailures">Show after failed recognitions</label> <button type="button" class="setting-help" aria-label="Help: Show after failed recognitions" data-setting-help="Number of consecutive failed recognitions before showing the fallback. This does not turn off Vinyl recognition."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input type="number" id="fallbackAllowedFailures" min="1"></div>
                         </div>
                     </div>
                 </section>
@@ -463,7 +451,7 @@
                         <div class="form-group">
                             <div class="group-title">Device</div>
                             <div class="form-row">
-                                <label for="divoomIp">Pixoo device</label>
+                                <div class="setting-field-label"><label for="divoomIp">Pixoo device</label> <button type="button" class="setting-help" aria-label="Help: Pixoo device" data-setting-help="Choose a Pixoo or use automatic discovery. A reserved IP address in your router is recommended."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                 <div class="audio-device-control">
                                     <select id="divoomIp" class="pixoo-select">
                                         <option value="">Automatic discovery</option>
@@ -477,19 +465,17 @@
                                     </button>
                                 </div>
                                 <div id="pixooDeviceStatus" class="form-hint" role="status" aria-live="polite" hidden></div>
-                                <div class="form-hint pixoo-device-hint">Tip: Reserve a fixed IP for your Pixoo in your router.</div>
                             </div>
                             <div class="form-row"><label for="divoomDeviceName">Device name</label><input type="text" id="divoomDeviceName" placeholder="Pixoo64"></div>
                             <div class="form-row"><label for="divoomDeviceID">Device ID</label><input type="text" id="divoomDeviceID" placeholder="0"></div>
                             <div class="form-row"><label for="divoomDeviceMAC">Device MAC</label><input type="text" id="divoomDeviceMAC" placeholder=""></div>
                             <div class="form-row"><label for="divoomTimeout">Timeout</label><input type="number" id="divoomTimeout" step="0.1"></div>
                             <div class="form-row"><label for="divoomAutoResetGif">Auto Reset GIF ID</label><input type="checkbox" id="divoomAutoResetGif"></div>
-
                         </div>
 
                         <div class="form-group">
-                            <div class="group-title">Automatic discovery (fallback)</div>
-                            <div class="form-hint pixoo-device-hint">VinylPi searches automatically if no device is selected or your Pixoo becomes unreachable.</div>
+                            <div class="group-title">Automatic discovery (fallback) <button type="button" class="setting-help" aria-label="Help: Automatic discovery (fallback)" data-setting-help="VinylPi searches automatically if no device is selected or your Pixoo becomes unreachable."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
+
                             <div class="form-row"><label for="discoveryEnabled">Auto discovery enabled</label><input type="checkbox" id="discoveryEnabled"></div>
                             <div data-setting-row="discovery-details">
                                 <div class="form-row"><label for="subnetPrefix">Subnet prefix</label><input type="text" id="subnetPrefix" placeholder="192.168.1."></div>
@@ -502,8 +488,7 @@
                             <div class="pixoo-automation-option">
                                 <div class="setting-group-header">
                                     <div>
-                                        <div class="group-title">Turn on automation</div>
-                                        <div class="setting-group-copy">Set Pixoo brightness to 100% when Vinyl or Spotify starts.</div>
+                                        <div class="group-title">Turn on automation <button type="button" class="setting-help" aria-label="Help: Turn on automation" data-setting-help="Set Pixoo brightness to 100% when Vinyl or Spotify starts."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                     </div>
                                     <label class="setting-toggle-label" for="pixooOnVinylStart"><span>Enabled</span><input type="checkbox" id="pixooOnVinylStart"></label>
                                 </div>
@@ -511,8 +496,7 @@
                             <div class="pixoo-automation-option">
                                 <div class="setting-group-header">
                                     <div>
-                                        <div class="group-title">Turn off automation</div>
-                                        <div class="setting-group-copy">Choose what Pixoo displays when playback stops, including auto sleep.</div>
+                                        <div class="group-title">Turn off automation <button type="button" class="setting-help" aria-label="Help: Turn off automation" data-setting-help="Choose what Pixoo displays when playback stops, including auto sleep."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                     </div>
                                     <label class="setting-toggle-label" for="pixooOffEnabled"><span>Enabled</span><input type="checkbox" id="pixooOffEnabled"></label>
                                 </div>
@@ -585,13 +569,13 @@
 
                         <div class="form-group">
                             <div class="group-title">Recognition assistance</div>
-                            <div class="form-row"><label for="discogsEnabled">Use Discogs matching</label><input type="checkbox" id="discogsEnabled"></div>
+                            <div class="form-row"><div class="setting-field-label"><label for="discogsEnabled">Use Discogs matching</label> <button type="button" class="setting-help" aria-label="Help: Use Discogs matching" data-setting-help="Match recognized songs to releases in your synchronized Discogs collection."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input type="checkbox" id="discogsEnabled"></div>
                             <div data-setting-row="discogs-details">
                                 
-                                <div class="form-row"><label for="discogsSequenceMatching">Use record sequence</label><input type="checkbox" id="discogsSequenceMatching"></div>
+                                <div class="form-row"><div class="setting-field-label"><label for="discogsSequenceMatching">Use record sequence</label> <button type="button" class="setting-help" aria-label="Help: Use record sequence" data-setting-help="Use the previous matched track and record sequence as additional evidence for collection matching."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input type="checkbox" id="discogsSequenceMatching"></div>
                                 
-                                <div class="form-row"><label for="discogsVinylOnly">Import vinyl releases only</label><input type="checkbox" id="discogsVinylOnly"></div>
-                                <div class="form-row"><label for="discogsMinConfidence">Minimum confidence</label><input type="number" id="discogsMinConfidence" min="0.5" max="0.95" step="0.01"></div>
+                                <div class="form-row"><div class="setting-field-label"><label for="discogsVinylOnly">Import vinyl releases only</label> <button type="button" class="setting-help" aria-label="Help: Import vinyl releases only" data-setting-help="Limit collection imports to vinyl releases."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input type="checkbox" id="discogsVinylOnly"></div>
+                                <div class="form-row"><div class="setting-field-label"><label for="discogsMinConfidence">Minimum confidence</label> <button type="button" class="setting-help" aria-label="Help: Minimum confidence" data-setting-help="Minimum combined metadata matching score. Higher values reject more uncertain matches; the score is not a calibrated probability."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input type="number" id="discogsMinConfidence" min="0.5" max="0.95" step="0.01"></div>
                             </div>
                         </div>
                     </div>
@@ -648,23 +632,21 @@
                     <div class="settings-card-content">
                         <div class="form-group">
                             <div class="group-title">Recognition timing</div>
-                            <div class="form-row"><label for="behaviorLoopDelay">Vinyl loop delay (seconds)</label><input type="number" id="behaviorLoopDelay" min="0.1" step="0.1"></div>
-                            <div class="form-row"><label for="shazamTimeout">Shazam timeout</label><input type="number" id="shazamTimeout" min="5" max="60" step="1"></div>
+                            <div class="form-row"><div class="setting-field-label"><label for="behaviorLoopDelay">Vinyl loop delay (seconds)</label> <button type="button" class="setting-help" aria-label="Help: Vinyl loop delay (seconds)" data-setting-help="Time between recognition attempts, in addition to recording and lookup time."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input type="number" id="behaviorLoopDelay" min="0.1" step="0.1"></div>
+                            <div class="form-row"><div class="setting-field-label"><label for="shazamTimeout">Shazam timeout</label> <button type="button" class="setting-help" aria-label="Help: Shazam timeout" data-setting-help="Maximum time allowed for a Shazam recognition request."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input type="number" id="shazamTimeout" min="5" max="60" step="1"></div>
                         </div>
                         <div class="form-group">
                             <div class="setting-group-header">
                                 <div>
-                                    <div class="group-title">Predictive recognition</div>
-                                    <div class="setting-group-copy">Fill recognition gaps using the matched record's Discogs tracklist. Shazam continues in the background.</div>
+                                    <div class="group-title">Predictive recognition <button type="button" class="setting-help" aria-label="Help: Predictive recognition" data-setting-help="Fill recognition gaps using the matched record&#x27;s Discogs tracklist. Shazam continues in the background."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                 </div>
                                 <label class="setting-toggle-label" for="predictionEnabled"><span>Enabled</span><input type="checkbox" id="predictionEnabled"></label>
                             </div>
                             <div data-setting-row="prediction-details">
-                                <div class="form-row"><label for="predictionMode">Prediction mode</label><select id="predictionMode"><option value="single">Single track</option><option value="multiple">Multiple consecutive tracks</option></select></div>
-                                <div class="form-row"><label for="predictionMinFailures">Minimum failed recognitions</label><input id="predictionMinFailures" type="number" min="1" max="30" step="1"></div>
-                                <div class="form-row"><label for="predictionUnknownMax">Unknown duration limit (seconds)</label><input id="predictionUnknownMax" type="number" min="30" max="1800" step="1"></div>
-                                <div class="form-row"><label for="predictionCountStats">Include predictions in statistics</label><input id="predictionCountStats" type="checkbox"></div>
-                                <div class="form-hint">Requires Discogs matching, a confirmed track and music activity. Multiple mode advances along the estimated timeline using known track durations on the same side only. When duration is unavailable, the current prediction stays visible while audio remains plausible, up to the configured safety limit; no blind advance. A real match or loss of contact interrupts prediction. Predictions are marked in history regardless of the statistics setting.</div>
+                                <div class="form-row"><div class="setting-field-label"><label for="predictionMode">Prediction mode</label> <button type="button" class="setting-help" aria-label="Help: Prediction mode" data-setting-help="Requires Discogs matching, a confirmed track and music activity. Single mode predicts one following song. Multiple mode advances along the estimated timeline with known durations on the same side only. A real match or loss of contact interrupts prediction."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><select id="predictionMode"><option value="single">Single track</option><option value="multiple">Multiple consecutive tracks</option></select></div>
+                                <div class="form-row"><div class="setting-field-label"><label for="predictionMinFailures">Minimum failed recognitions</label> <button type="button" class="setting-help" aria-label="Help: Minimum failed recognitions" data-setting-help="Minimum consecutive unsuccessful recognition attempts before a prediction can be considered. Timing and audio evidence are also required."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input id="predictionMinFailures" type="number" min="1" max="30" step="1"></div>
+                                <div class="form-row"><div class="setting-field-label"><label for="predictionUnknownMax">Unknown duration limit (seconds)</label> <button type="button" class="setting-help" aria-label="Help: Unknown duration limit (seconds)" data-setting-help="Safety limit for a prediction with unknown track duration while audio remains plausible. Without a known duration, the timeline cannot blindly advance to another song."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input id="predictionUnknownMax" type="number" min="30" max="1800" step="1"></div>
+                                <div class="form-row"><div class="setting-field-label"><label for="predictionCountStats">Include predictions in statistics</label> <button type="button" class="setting-help" aria-label="Help: Include predictions in statistics" data-setting-help="Include unconfirmed predictions in listening statistics. They appear in history regardless of this setting; real confirmation does not count the same play twice."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input id="predictionCountStats" type="checkbox"></div>
                             </div>
                         </div>
                     </div>
@@ -680,8 +662,7 @@
                             <div class="group-title">Startup</div>
                             <div class="setting-group-header">
                                 <div>
-                                    <div class="group-title">Auto wake</div>
-                                    <div class="setting-group-copy">Start Vinyl and show the ready fallback as soon as the turntable is powered on, even with the stylus lifted.</div>
+                                    <div class="group-title">Auto wake <button type="button" class="setting-help" aria-label="Help: Auto wake" data-setting-help="Start Vinyl and show the ready fallback as soon as the turntable is powered on, even with the stylus lifted."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                 </div>
                                 <label class="setting-toggle-label" for="vinylAutoWakeEnabled">
                                     <span>Enabled</span>
@@ -689,17 +670,15 @@
                                 </label>
                             </div>
                             <div data-setting-row="vinyl-auto-wake-details">
-                                <div class="form-row"><label for="vinylAutoWakeThreshold">Power-on threshold (dBFS)</label><input type="number" id="vinylAutoWakeThreshold" min="-100" max="-1" step="0.5"></div>
-                                <div class="form-row"><label for="vinylAutoWakeConfirmSeconds">Confirmation (seconds)</label><input type="number" id="vinylAutoWakeConfirmSeconds" min="0.1" max="30" step="0.1"></div>
-                                
+                                <div class="form-row"><div class="setting-field-label"><label for="vinylAutoWakeThreshold">Power-on threshold (dBFS)</label> <button type="button" class="setting-help" aria-label="Help: Power-on threshold (dBFS)" data-setting-help="Start Vinyl after the powered-on audio level exceeds this threshold for the confirmation time, even with the stylus lifted."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input type="number" id="vinylAutoWakeThreshold" min="-100" max="-1" step="0.5"></div>
+                                <div class="form-row"><div class="setting-field-label"><label for="vinylAutoWakeConfirmSeconds">Confirmation (seconds)</label> <button type="button" class="setting-help" aria-label="Help: Confirmation (seconds)" data-setting-help="How long the input must exceed the power-on threshold before auto wake."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input type="number" id="vinylAutoWakeConfirmSeconds" min="0.1" max="30" step="0.1"></div>
                             </div>
                         </div>
 
                         <div class="form-group">
                             <div class="setting-group-header">
                                 <div>
-                                    <div class="group-title">Manual startup requires manual shutdown</div>
-                                    <div class="setting-group-copy">Disable Vinyl power-off auto-sleep when Vinyl was started manually. Auto-wake sessions still sleep normally.</div>
+                                    <div class="group-title">Manual shutdown after manual start <button type="button" class="setting-help" aria-label="Help: Manual startup requires manual shutdown" data-setting-help="Disable Vinyl power-off auto-sleep when Vinyl was started manually. Auto-wake sessions still sleep normally."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                 </div>
                                 <label class="setting-toggle-label" for="vinylManualShutdownOnly">
                                     <span>Enabled</span>
@@ -712,8 +691,7 @@
                             <div class="group-title">Automatic sleep</div>
                             <div class="setting-group-header">
                                 <div>
-                                    <div class="group-title">Vinyl · power off</div>
-                                    <div class="setting-group-copy">Stop Vinyl only when the input stays below the power-off threshold. Failed recognitions only affect the fallback display. Re-run the setup wizard to calibrate both power states.</div>
+                                    <div class="group-title">Vinyl power off <button type="button" class="setting-help" aria-label="Help: Vinyl · power off" data-setting-help="Stop Vinyl only when the input stays below the power-off threshold. Failed recognitions only affect the fallback display. Re-run the setup wizard to calibrate both power states."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                 </div>
                                 <label class="setting-toggle-label" for="vinylAudioSleepEnabled">
                                     <span>Enabled</span>
@@ -721,17 +699,15 @@
                                 </label>
                             </div>
                             <div data-setting-row="vinyl-audio-sleep-details">
-                                <div class="form-row"><label for="vinylAudioSleepThreshold">Power-off threshold (dBFS)</label><input type="number" id="vinylAudioSleepThreshold" min="-120" max="-1" step="0.5"></div>
-                                <div class="form-row"><label for="vinylAudioSleepConfirmSeconds">Grace period (seconds)</label><input type="number" id="vinylAudioSleepConfirmSeconds" min="0.1" max="600" step="0.1"></div>
-                                
+                                <div class="form-row"><div class="setting-field-label"><label for="vinylAudioSleepThreshold">Power-off threshold (dBFS)</label> <button type="button" class="setting-help" aria-label="Help: Power-off threshold (dBFS)" data-setting-help="Power-off noise threshold, not a music threshold. Set it between the powered-off and powered-on noise levels; use the setup wizard to calibrate."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input type="number" id="vinylAudioSleepThreshold" min="-120" max="-1" step="0.5"></div>
+                                <div class="form-row"><div class="setting-field-label"><label for="vinylAudioSleepConfirmSeconds">Grace period (seconds)</label> <button type="button" class="setting-help" aria-label="Help: Grace period (seconds)" data-setting-help="How long the input must remain below the power-off threshold before Vinyl stops."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input type="number" id="vinylAudioSleepConfirmSeconds" min="0.1" max="600" step="0.1"></div>
                             </div>
                         </div>
 
                         <div class="form-group">
                             <div class="setting-group-header">
                                 <div>
-                                    <div class="group-title">Spotify</div>
-                                    <div class="setting-group-copy">Stop Spotify after repeated checks without an active track.</div>
+                                    <div class="group-title">Spotify <button type="button" class="setting-help" aria-label="Help: Spotify" data-setting-help="Stop Spotify after repeated checks without an active track."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
                                 </div>
                                 <label class="setting-toggle-label" for="spotifyAutoSleepEnabled">
                                     <span>Enabled</span>
@@ -739,7 +715,7 @@
                                 </label>
                             </div>
                             <div data-setting-row="spotify-auto-sleep-details">
-                                <div class="form-row"><label for="spotifyAutoSleepIterations">Idle checks</label><input type="number" id="spotifyAutoSleepIterations" min="1" step="1"></div>
+                                <div class="form-row"><div class="setting-field-label"><label for="spotifyAutoSleepIterations">Idle checks</label> <button type="button" class="setting-help" aria-label="Help: Idle checks" data-setting-help="Number of consecutive polls without an active Spotify track before stopping Spotify mode."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input type="number" id="spotifyAutoSleepIterations" min="1" step="1"></div>
                             </div>
                         </div>
                     </div>
@@ -770,7 +746,7 @@
                     <div class="settings-card-content">
                         <div class="form-group">
                             <div class="group-title">Diagnostics</div>
-                            <div class="form-row"><span>Diagnostic logging</span><span class="setting-group-copy">Always on. Errors, warnings, information and debug messages are saved locally.</span></div>
+
                             <div class="form-row"><label for="debugPixooFrameEnabled">Save Pixoo frame</label><input type="checkbox" id="debugPixooFrameEnabled"></div>
                             <div class="form-row"><label for="debugPreviewEnabled">Save preview</label><input type="checkbox" id="debugPreviewEnabled"></div>
                             <div class="form-row"><label for="debugWavEnabled">Save recorded WAV</label><input type="checkbox" id="debugWavEnabled"></div>

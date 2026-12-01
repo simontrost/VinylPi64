@@ -33,4 +33,6 @@
     .recent-time { font-size: 11px; }
 }
 
-.recent-source--predicted { color: #e6b65b; border-color: #9c7538; }
+/* Keep the playback source visually consistent; only an unconfirmed guess has an icon. */
+.recent-source { display: inline-flex; align-items: center; gap: 5px; }
+.recent-prediction-icon { color: var(--yellow); font-family: system-ui, sans-serif; font-size: 15px; line-height: .8; }

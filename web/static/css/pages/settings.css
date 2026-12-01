@@ -2356,3 +2356,71 @@ body.mobile-display-preview-open {
 .audio-calibration-dialog .calibration-warning { color: #e6b65b; }
 .audio-calibration-dialog dl { display: grid; grid-template-columns: 1fr auto; gap: .5rem; }
 .audio-calibration-dialog dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+/* Compact contextual help: independent buttons, never nested in form labels. */
+.setting-field-label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+}
+.setting-field-label > label { min-width: 0; }
+.settings-card .setting-help {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    vertical-align: middle;
+    flex: 0 0 24px;
+    width: 24px;
+    height: 24px;
+    min-width: 0;
+    min-height: 0;
+    margin: -3px 0;
+    padding: 3px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--muted-2);
+    cursor: help;
+}
+.settings-card .setting-help svg {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    fill: none;
+}
+.settings-card .setting-help:hover,
+.settings-card .setting-help:focus-visible,
+.settings-card .setting-help[aria-expanded="true"] {
+    color: var(--text);
+    background: rgba(128, 128, 128, .14);
+}
+.settings-card .setting-help:focus-visible { outline: 1px solid currentColor; outline-offset: 2px; }
+.setting-group-header .group-title:has(.setting-help) { margin-bottom: 0; }
+.setting-group-header { align-items: center; }
+.setting-group-header > div { min-width: 0; }
+.setting-group-header:only-child { margin-bottom: 0; }
+.settings-help-tooltip {
+    position: fixed;
+    z-index: 1150;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: min(320px, calc(100vw - 24px));
+    padding: 10px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    background: var(--surface-3, #29292f);
+    color: var(--text);
+    box-shadow: 0 8px 26px rgba(0, 0, 0, .35);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.settings-help-tooltip[hidden] { display: none; }
+@media (max-width: 900px) {
+    .setting-group-header { align-items: stretch; }
+    .settings-card .setting-help { width: 28px; height: 28px; flex-basis: 28px; }
+}
