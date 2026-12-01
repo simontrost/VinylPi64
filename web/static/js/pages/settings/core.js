@@ -47,8 +47,25 @@ function syncAllManualColorStates() {
     syncManualColorState("useDynamicText", "textColor");
 }
 
+function selectedRecognitionMode() {
+    return document.querySelector('input[name="recognitionMode"]:checked')?.value || "sampling";
+}
+
+function syncRecognitionMode() {
+    const mode = selectedRecognitionMode();
+    document.querySelectorAll("[data-recognition-mode]").forEach(panel => {
+        const active = panel.dataset.recognitionMode === mode;
+        panel.hidden = !active;
+        panel.querySelectorAll("input, button").forEach(control => {
+            control.disabled = !active;
+        });
+    });
+    syncAdaptiveSampleState();
+}
+
 function syncAdaptiveSampleState() {
-    const enabled = document.getElementById("adaptiveSampleEnabled")?.checked ?? false;
+    const enabled = selectedRecognitionMode() === "sampling"
+        && (document.getElementById("adaptiveSampleEnabled")?.checked ?? false);
     const details = document.querySelector('[data-setting-row="adaptive-sample-details"]');
     if (!details) return;
     details.classList.toggle("setting-disabled", !enabled);
@@ -81,7 +98,7 @@ function syncFallbackStates() {
 }
 
 function syncDependentSettingStates() {
-    syncAdaptiveSampleState();
+    syncRecognitionMode();
     syncFallbackStates();
     setDependentState("discoveryEnabled", "discovery-details");
     setDependentState("useHA", "ha-details");

@@ -1,4 +1,5 @@
 //! One continuous PCM stream shared by recognition, wake and pickup tracking.
+mod progressive;
 #[cfg(any(target_os = "linux", test))]
 use crate::config::Config;
 use crate::{
@@ -9,6 +10,7 @@ use crate::{
     model::Mode,
 };
 use anyhow::{Context, Result, bail, ensure};
+pub(crate) use progressive::{CapturedSample, ProgressiveCapture};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::{broadcast, watch};
 use tokio_util::sync::CancellationToken;
@@ -183,18 +185,27 @@ impl AudioService {
             })
             .await
             .context("USB recognition capture timed out")??;
-        tokio::task::spawn_blocking(move || {
-            if !wav_path.is_empty()
-                && let Err(error) = audio::write_debug_wav(&wav_path, &pcm, rate, channels as u16)
-            {
-                tracing::warn!(%error, "Unable to write debug WAV");
-            }
-            let level = audio::dbfs(&pcm);
-            (audio::mono_16k(&pcm, rate, channels), level)
-        })
-        .await
-        .context("Audio resampling task failed")
+        prepare_pcm(pcm, rate, channels, wav_path).await
     }
+}
+
+async fn prepare_pcm(
+    pcm: Vec<i16>,
+    rate: u32,
+    channels: usize,
+    wav_path: String,
+) -> Result<(Vec<i16>, f64)> {
+    tokio::task::spawn_blocking(move || {
+        if !wav_path.is_empty()
+            && let Err(error) = audio::write_debug_wav(&wav_path, &pcm, rate, channels as u16)
+        {
+            tracing::warn!(%error, "Unable to write debug WAV");
+        }
+        let level = audio::dbfs(&pcm);
+        (audio::mono_16k(&pcm, rate, channels), level)
+    })
+    .await
+    .context("Audio resampling task failed")
 }
 
 #[cfg(any(target_os = "linux", test))]

@@ -20,12 +20,30 @@ pub struct AudioPickupUsage {
     pub extra: BTreeMap<String, serde_json::Value>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecognitionMode {
+    Sampling,
+    Progressive,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProgressiveRecognition {
+    pub min_seconds: f64,
+    pub max_seconds: f64,
+    pub retry_interval_seconds: f64,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_json::Value>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Audio {
     pub device_name_contains: String,
     pub sample_seconds: f64,
     pub sample_rate: f64,
     pub channels: f64,
+    pub recognition_mode: RecognitionMode,
+    pub progressive: ProgressiveRecognition,
     pub adaptive_sample: AudioAdaptiveSample,
     pub pickup_usage: AudioPickupUsage,
     #[serde(flatten)]

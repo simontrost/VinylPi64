@@ -54,6 +54,11 @@ if (resetBtn) {
 
 initSettingsNavigation();
 
+document.querySelectorAll('input[name="recognitionMode"]').forEach(input => {
+    input.addEventListener("change", syncRecognitionMode);
+});
+syncRecognitionMode();
+
 document.querySelectorAll('input[name="divoomAnimationMode"]').forEach(input => {
     input.addEventListener("change", syncPixooAnimationMode);
 });

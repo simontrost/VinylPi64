@@ -18,6 +18,13 @@ async function loadConfig() {
 
     // AUDIO
     await loadAudioDevices(audio.device_name_contains || "");
+    document.querySelectorAll('input[name="recognitionMode"]').forEach(input => {
+        input.checked = input.value === (audio.recognition_mode === "progressive" ? "progressive" : "sampling");
+    });
+    const progressive = audio.progressive || {};
+    document.getElementById("progressiveMinSeconds").value = progressive.min_seconds ?? 3;
+    document.getElementById("progressiveMaxSeconds").value = progressive.max_seconds ?? 12;
+    document.getElementById("progressiveRetryInterval").value = progressive.retry_interval_seconds ?? 2;
     document.getElementById("audioSampleSeconds").value =
         audio.sample_seconds ?? 4;
     document.getElementById("audioSampleRate").value =
@@ -45,7 +52,7 @@ async function loadConfig() {
         pickupUsage.start_confirm_seconds ?? 3;
     document.getElementById("pickupStopConfirmSeconds").value =
         pickupUsage.stop_confirm_seconds ?? 30;
-    syncAdaptiveSampleState();
+    syncRecognitionMode();
 
     // IMAGE / DISPLAY
     document.getElementById("imageShowCover").checked = image.show_cover !== false;
@@ -211,6 +218,7 @@ async function saveConfig(e) {
 
     cfg.audio = cfg.audio || {};
     cfg.audio.adaptive_sample = cfg.audio.adaptive_sample || {};
+    cfg.audio.progressive = cfg.audio.progressive || {};
     cfg.audio.pickup_usage = cfg.audio.pickup_usage || {};
     cfg.image = cfg.image || {};
     cfg.fallback = cfg.fallback || {};
@@ -242,18 +250,29 @@ async function saveConfig(e) {
     // AUDIO
     audio.device_name_contains =
         document.getElementById("audioDeviceName").value.trim();
-    audio.sample_seconds =
-        parseFloat(document.getElementById("audioSampleSeconds").value) || 4;
+    audio.recognition_mode = selectedRecognitionMode();
+    if (audio.recognition_mode === "sampling") {
+        audio.sample_seconds = parseFloat(document.getElementById("audioSampleSeconds").value) || 4;
+        adaptiveSample.enabled = document.getElementById("adaptiveSampleEnabled").checked;
+        adaptiveSample.failure_durations_seconds = [
+            Math.max(0.5, parseFloat(document.getElementById("adaptiveSampleFirstFailure").value) || 6),
+            Math.max(0.5, parseFloat(document.getElementById("adaptiveSampleLaterFailures").value) || 8),
+        ];
+    } else {
+        const min = document.getElementById("progressiveMinSeconds").valueAsNumber;
+        const max = document.getElementById("progressiveMaxSeconds").valueAsNumber;
+        const interval = document.getElementById("progressiveRetryInterval").valueAsNumber;
+        if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isFinite(interval)
+            || min < 2 || max > 12 || min > max || interval < 1 || interval > 6) {
+            showToast("Progressive recognition requires 2–12 seconds (minimum ≤ maximum) and a 1–6 second retry interval.", true);
+            return;
+        }
+        Object.assign(audio.progressive, { min_seconds: min, max_seconds: max, retry_interval_seconds: interval });
+    }
     audio.sample_rate =
         parseInt(document.getElementById("audioSampleRate").value) || 44100;
     audio.channels =
         parseInt(document.getElementById("audioChannels").value) || 1;
-    adaptiveSample.enabled =
-        document.getElementById("adaptiveSampleEnabled").checked;
-    adaptiveSample.failure_durations_seconds = [
-        Math.max(0.5, parseFloat(document.getElementById("adaptiveSampleFirstFailure").value) || 6),
-        Math.max(0.5, parseFloat(document.getElementById("adaptiveSampleLaterFailures").value) || 8),
-    ];
 
     const pickupStartThreshold = parseFloat(document.getElementById("pickupStartThreshold").value);
     const pickupStopThreshold = parseFloat(document.getElementById("pickupStopThreshold").value);

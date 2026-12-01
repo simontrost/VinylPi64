@@ -124,7 +124,9 @@ impl Engine {
                     confirmation.failure();
                     spotify_previous = None;
                 }
-                Ok((track, level, capture_started)) => {
+                Ok((track, level, capture)) => {
+                    let capture_started = capture.map(|timing| timing.started);
+                    let captured_seconds = capture.map_or(seconds, |timing| timing.seconds);
                     if unavailable > 1 && mode == Mode::Vinyl {
                         s.db.log("INFO", "Vinyl USB audio capture recovered");
                     }
@@ -326,7 +328,8 @@ impl Engine {
                         if mode == Mode::Vinyl
                             && confirmation.counted == id
                             && t.duration_ms.is_none()
-                            && let Err(e) = s.db.seconds(mode, Some(&t.key(mode)), seconds, false)
+                            && let Err(e) =
+                                s.db.seconds(mode, Some(&t.key(mode)), captured_seconds, false)
                         {
                             s.db.log("ERROR", &e.to_string());
                         }

@@ -3,20 +3,20 @@
 {% block title %}VinylPi Settings{% endblock %}
 
 {% block page_styles %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/settings.css') }}?v=20261201-settings-help">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/settings.css') }}?v=20261201-progressive">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/audio_devices.css') }}?v=20261028-audio-simple">
 {% endblock %}
 
 {% block page_scripts %}
-    <script src="{{ url_for('static', filename='js/pages/settings/core.js') }}?v=20261201" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/settings/core.js') }}?v=20261201-progressive" defer></script>
     <script src="{{ url_for('static', filename='js/pages/settings/devices.js') }}?v=20261201" defer></script>
     <script src="{{ url_for('static', filename='js/pages/settings/display.js') }}?v=20261201" defer></script>
     <script src="{{ url_for('static', filename='js/pages/settings/discogs.js') }}?v=20261201" defer></script>
     <script src="{{ url_for('static', filename='js/pages/settings/gallery.js') }}?v=20261201" defer></script>
     <script src="{{ url_for('static', filename='js/pages/settings/automation.js') }}?v=20261201" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/settings/config.js') }}?v=20261201" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/settings/config.js') }}?v=20261201-progressive" defer></script>
     <script src="{{ url_for('static', filename='js/pages/settings/navigation.js') }}?v=20261201" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/settings.js') }}?v=20261201-modules" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/settings.js') }}?v=20261201-progressive" defer></script>
     <script src="{{ url_for('static', filename='js/pages/settings_help.js') }}?v=20261201" defer></script>
     <script src="{{ url_for('static', filename='js/pages/audio_calibration.js') }}?v=20261130-power-prediction" defer></script>
     <script src="{{ url_for('static', filename='js/pages/spotify_settings.js') }}?v=20261028-alsa3" defer></script>
@@ -125,7 +125,14 @@
                                 </label>
                                 <div id="audioDeviceStatus" class="form-hint" role="status" aria-live="polite" hidden></div>
                             </div>
-                            <div class="adaptive-sample-block">
+                            <div class="form-row cover-source-row recognition-mode-row">
+                                <span id="recognitionModeLabel" class="cover-source-label">Recognition mode <button type="button" class="setting-help" aria-label="Help: Recognition mode" data-setting-help="Sampling records a new fixed-duration sample per attempt. Progressive starts with a short sample and extends it while waiting for a match."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></span>
+                                <div class="cover-source-segmented recognition-mode-segmented" role="radiogroup" aria-labelledby="recognitionModeLabel">
+                                    <label><input type="radio" name="recognitionMode" value="sampling" checked><span>Sampling</span></label>
+                                    <label><input type="radio" name="recognitionMode" value="progressive"><span>Progressive recognition</span></label>
+                                </div>
+                            </div>
+                            <div class="adaptive-sample-block" data-recognition-mode="sampling">
                                 <div class="adaptive-sample-header">
                                     <div>
                                         <div class="adaptive-sample-title">Adaptive sample duration <button type="button" class="setting-help" aria-label="Help: Adaptive sample duration" data-setting-help="Use longer samples after failed recognition attempts."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
@@ -175,6 +182,21 @@
                                             </div>
                                         </div>
                                     </div>
+                                </div>
+                            </div>
+                            <div class="adaptive-sample-block progressive-sample-block" data-recognition-mode="progressive" hidden>
+                                <div class="adaptive-sample-title">Progressive recognition</div>
+                                <div class="form-row">
+                                    <div class="setting-field-label"><label for="progressiveMinSeconds">Minimum sample duration (s)</label> <button type="button" class="setting-help" aria-label="Help: Minimum sample duration" data-setting-help="Send the first fingerprint as soon as this much contiguous audio is available."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
+                                    <input type="number" id="progressiveMinSeconds" min="2" max="12" step="any" value="3" required disabled>
+                                </div>
+                                <div class="form-row">
+                                    <div class="setting-field-label"><label for="progressiveMaxSeconds">Maximum sample duration (s)</label> <button type="button" class="setting-help" aria-label="Help: Maximum sample duration" data-setting-help="Stop extending the sample at this limit. If the final request finds no match, the whole cycle counts as one failed recognition attempt."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
+                                    <input type="number" id="progressiveMaxSeconds" min="2" max="12" step="any" value="12" required disabled>
+                                </div>
+                                <div class="form-row">
+                                    <div class="setting-field-label"><label for="progressiveRetryInterval">Retry interval (s)</label> <button type="button" class="setting-help" aria-label="Help: Retry interval" data-setting-help="Minimum additional audio for another request. Audio continues to accumulate during each request; requests never overlap."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div>
+                                    <input type="number" id="progressiveRetryInterval" min="1" max="6" step="any" value="2" required disabled>
                                 </div>
                             </div>
                             <div class="form-row audio-sample-rate-row">

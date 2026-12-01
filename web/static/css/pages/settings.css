@@ -2424,3 +2424,14 @@ body.mobile-display-preview-open {
     .setting-group-header { align-items: stretch; }
     .settings-card .setting-help { width: 28px; height: 28px; flex-basis: 28px; }
 }
+
+/* Recognition mode uses the same segmented control as album artwork. */
+[data-recognition-mode][hidden] { display: none !important; }
+.recognition-mode-segmented span {
+    text-align: center;
+    line-height: 1.2;
+    padding-inline: 8px;
+    height: 100%;
+}
+.progressive-sample-block .adaptive-sample-title { margin-bottom: 12px; }
+.progressive-sample-block .form-row:last-child { margin-bottom: 0; }

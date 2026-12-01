@@ -53,6 +53,29 @@ impl Config {
             Ok(())
         }
         range("audio.sample_seconds", self.audio.sample_seconds, 1., 30.)?;
+        let progressive = &self.audio.progressive;
+        range(
+            "progressive minimum duration",
+            progressive.min_seconds,
+            2.,
+            12.,
+        )?;
+        range(
+            "progressive maximum duration",
+            progressive.max_seconds,
+            2.,
+            12.,
+        )?;
+        range(
+            "progressive retry interval",
+            progressive.retry_interval_seconds,
+            1.,
+            6.,
+        )?;
+        ensure!(
+            progressive.min_seconds <= progressive.max_seconds,
+            "Progressive minimum duration must not exceed maximum duration"
+        );
         ensure!(
             self.audio.pickup_usage.start_threshold_dbfs
                 > self.audio.pickup_usage.stop_threshold_dbfs,
@@ -302,10 +325,67 @@ mod tests {
         assert!(Config::from_value(json!({"divoom":{"animation_mode":"unknown"}})).is_err());
     }
     #[test]
+    fn recognition_modes() {
+        let cfg = Config::from_value(json!({"audio":{"sample_seconds":5}})).unwrap();
+        assert_eq!(cfg.audio.recognition_mode, RecognitionMode::Sampling);
+        assert_eq!(cfg.audio.sample_seconds, 5.);
+        assert_eq!(cfg.audio.progressive.min_seconds, 3.);
+        let cfg = Config::from_value(json!({"audio":{
+            "recognition_mode":"progressive", "sample_seconds":5,
+            "progressive":{"min_seconds":4,"max_seconds":10,"retry_interval_seconds":2}
+        }}))
+        .unwrap();
+        assert_eq!(cfg.audio.recognition_mode, RecognitionMode::Progressive);
+        assert_eq!(cfg.audio.progressive.max_seconds, 10.);
+        assert_eq!(cfg.audio.sample_seconds, 5.);
+    }
+
+    #[test]
+    fn recognition_mode_persistence() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::open(dir.path().join("config.json")).unwrap();
+        store
+            .update(
+                json!({"audio":{
+                    "recognition_mode":"sampling", "sample_seconds":5,
+                    "adaptive_sample":{"enabled":true,"failure_durations_seconds":[6,8]}
+                }}),
+                false,
+            )
+            .unwrap();
+        store
+            .update(
+                json!({"audio":{
+                    "recognition_mode":"progressive",
+                    "progressive":{"min_seconds":4,"max_seconds":10,"retry_interval_seconds":2}
+                }}),
+                false,
+            )
+            .unwrap();
+        store
+            .update(json!({"audio":{"recognition_mode":"sampling"}}), false)
+            .unwrap();
+        let cfg = store.get();
+        assert_eq!(cfg.audio.recognition_mode, RecognitionMode::Sampling);
+        assert_eq!(cfg.audio.sample_seconds, 5.);
+        assert!(cfg.audio.adaptive_sample.enabled);
+        assert_eq!(
+            cfg.audio.adaptive_sample.failure_durations_seconds,
+            vec![6., 8.]
+        );
+        assert_eq!(cfg.audio.progressive.min_seconds, 4.);
+        assert_eq!(cfg.audio.progressive.max_seconds, 10.);
+    }
+
+    #[test]
     fn rejects_invalid_config() {
         for v in [
             json!({"audio":{"channels":0}}),
             json!({"audio":{"sample_rate":123}}),
+            json!({"audio":{"recognition_mode":"unknown"}}),
+            json!({"audio":{"progressive":{"min_seconds":8,"max_seconds":6}}}),
+            json!({"audio":{"progressive":{"max_seconds":15}}}),
+            json!({"audio":{"progressive":{"retry_interval_seconds":0}}}),
             json!({"image":{"text_color":[1,2]}}),
             json!({"image":{"font_path":"../x"}}),
             json!({"divoom":{"ip":"8.8.8.8"}}),

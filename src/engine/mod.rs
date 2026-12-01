@@ -31,9 +31,12 @@ use std::{
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
-// The third field is the real start time of the captured audio, not the
-// time at which Shazam responds.
-type Observation = (Option<Track>, Option<f64>, Option<Instant>);
+// Timing describes the actual recognition window, not the HTTP response time.
+type Observation = (
+    Option<Track>,
+    Option<f64>,
+    Option<recognition::CaptureTiming>,
+);
 enum EngineEvent {
     Stop,
     Command(Option<ModeCommand>),

@@ -4,6 +4,12 @@
     "sample_seconds": 4,
     "sample_rate": 44100,
     "channels": 1,
+    "recognition_mode": "sampling",
+    "progressive": {
+      "min_seconds": 3,
+      "max_seconds": 12,
+      "retry_interval_seconds": 2
+    },
     "adaptive_sample": {
       "enabled": false,
       "failure_durations_seconds": [

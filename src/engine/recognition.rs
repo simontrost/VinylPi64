@@ -1,14 +1,22 @@
+mod progressive;
+
 use super::{Observation, Services};
 use crate::{
     audio::analysis::AudioState,
     audio::service::AudioService,
-    config::Config,
+    config::{Config, RecognitionMode},
     model::{Mode, Track},
     prediction::fill_cached,
 };
 use anyhow::Result;
 use std::time::Instant;
 use tokio_util::sync::CancellationToken;
+
+#[derive(Clone, Copy)]
+pub(super) struct CaptureTiming {
+    pub started: Instant,
+    pub seconds: f64,
+}
 
 pub(super) struct Capture<'a> {
     pub mode: Mode,
@@ -57,30 +65,47 @@ impl Capture<'_> {
         if mode == Mode::Off {
             return Ok((None, Some(audio_service.level(&cfg.audio).await?), None));
         }
-        if mode == Mode::Vinyl && cfg.debug.logs {
-            s.db.log(
-                "DEBUG",
-                &format!("Recording vinyl audio sample ({seconds:.1}s)…"),
-            );
-        }
         let capture_started = Instant::now();
-        let (samples, level) = audio_service
-            .capture(&cfg.audio, seconds, cfg.debug.wav_path.clone())
-            .await?;
-        // Match the calibration and pickup RMS calculation, before resampling.
-        if cfg.behavior.vinyl_audio_sleep_enabled
-            && level < cfg.behavior.vinyl_audio_sleep_threshold_dbfs
-        {
-            return Ok((None, Some(level), Some(capture_started)));
+        let (mut track, level, captured_seconds) = match cfg.audio.recognition_mode {
+            RecognitionMode::Sampling => {
+                if cfg.debug.logs {
+                    s.db.log(
+                        "DEBUG",
+                        &format!("Recording vinyl audio sample ({seconds:.1}s)…"),
+                    );
+                }
+                let (samples, level) = audio_service
+                    .capture(&cfg.audio, seconds, cfg.debug.wav_path.clone())
+                    .await?;
+                let track = recognize(s, cfg, samples, level).await?;
+                (track, level, seconds)
+            }
+            RecognitionMode::Progressive => {
+                let settings = &cfg.audio.progressive;
+                let capture = audio_service.progressive_capture(&cfg.audio, settings.max_seconds);
+                if cfg.debug.logs {
+                    s.db.log(
+                        "DEBUG",
+                        &format!(
+                            "Progressive recognition ({:.1}–{:.1}s)…",
+                            settings.min_seconds, settings.max_seconds
+                        ),
+                    );
+                }
+                progressive::search(capture, settings, |sample| async move {
+                    let seconds = sample.seconds();
+                    let (samples, level) = sample.prepare(cfg.debug.wav_path.clone()).await?;
+                    if cfg.debug.logs {
+                        s.db.log(
+                            "DEBUG",
+                            &format!("Progressive recognition attempt ({seconds:.1}s of audio)"),
+                        );
+                    }
+                    Ok((recognize(s, cfg, samples, level).await?, level))
+                })
+                .await?
+            }
         };
-        if cfg.debug.logs {
-            s.db.log(
-                "DEBUG",
-                "Audio sample recorded; starting Shazam recognition…",
-            );
-        }
-        let mut track =
-            crate::net::recognize(&s.client, samples, cfg.shazam.timeout_seconds).await?;
         if let Some(t) = &mut track {
             if let Err(e) = s.discogs.enrich(t, cfg, last) {
                 // Matching is optional enrichment. Never discard a valid
@@ -94,6 +119,34 @@ impl Capture<'_> {
                 s.db.log("WARNING", &format!("Metadata enrichment unavailable: {e}"));
             }
         }
-        Ok((track, Some(level), Some(capture_started)))
+        Ok((
+            track,
+            Some(level),
+            Some(CaptureTiming {
+                started: capture_started,
+                seconds: captured_seconds,
+            }),
+        ))
     }
+}
+
+async fn recognize(
+    s: &Services,
+    cfg: &Config,
+    samples: Vec<i16>,
+    level: f64,
+) -> Result<Option<Track>> {
+    // Match the calibration and pickup RMS calculation, before resampling.
+    if cfg.behavior.vinyl_audio_sleep_enabled
+        && level < cfg.behavior.vinyl_audio_sleep_threshold_dbfs
+    {
+        return Ok(None);
+    }
+    if cfg.debug.logs {
+        s.db.log(
+            "DEBUG",
+            "Audio sample recorded; starting Shazam recognition…",
+        );
+    }
+    crate::net::recognize(&s.client, samples, cfg.shazam.timeout_seconds).await
 }
