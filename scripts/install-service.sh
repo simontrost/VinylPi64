@@ -18,10 +18,6 @@ if [[ ! -x "$BIN" ]]; then
   echo "Missing executable: $BIN. Run scripts/update.sh first." >&2
   exit 1
 fi
-if systemctl is-active --quiet vinylpi64-rust.service; then
-  echo 'The old vinylpi64-rust.service is still running. Stop and disable it before installing the new service.' >&2
-  exit 1
-fi
 if pgrep -u "$(id -u)" -x vinylpi64 >/dev/null; then
   echo 'Stop the running VinylPi64 instance (Ctrl+C) first.' >&2
   exit 1
@@ -60,4 +56,3 @@ sudo install -m 0644 "$unit" "/etc/systemd/system/$SERVICE"
 sudo systemctl daemon-reload
 sudo systemctl enable --now "$SERVICE"
 echo "Installed $SERVICE. Status: sudo systemctl status $SERVICE"
-echo 'Any legacy Python service must remain stopped while VinylPi64 uses the same port or hardware.'
