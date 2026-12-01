@@ -315,17 +315,53 @@ fn title_similarity(a: &str, b: &str, minimum: f64) -> f64 {
     relative_similarity(a, b, minimum, 10)
 }
 
+/// Parse artist credits before folding punctuation away. Keep this separate
+/// from track/album normalization: an x, comma or ampersand in a title is
+/// not evidence of a collaboration. Whole-name equality remains preferred
+/// because some band names themselves contain these separators.
+fn artist_credit_parts(value: &str) -> Option<Vec<String>> {
+    static SEPARATOR: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)\s*[\(\[]\s*(?:feat(?:uring)?\.?|ft\.?)\s+|\s*(?:[,;&×]\s*)+(?:(?:and|with)\s+)?|\s+(?:and|x|with|feat(?:uring)?\.?|ft\.?|[+/])\s+").unwrap()
+    });
+    let normalized = normalize(value);
+    let mut parts = SEPARATOR.split(&normalized).map(folded_key).collect::<Vec<_>>();
+    // Never infer missing or empty artist credits. Bound the work on unusually
+    // long/malformed metadata; normal whole-name matching is still available.
+    if !(2..=16).contains(&parts.len()) || parts.iter().any(String::is_empty) {
+        return None;
+    }
+    parts.sort_by_cached_key(|part| compact(part));
+    Some(parts)
+}
+
 fn artist_similarity(wanted: &str, other: &str) -> f64 {
-    let other = folded_key(other);
-    if equivalent(wanted, &other) { return 1.; }
-    let (a, a_credit) = featured(wanted);
-    let (b, b_credit) = featured(&other);
+    let wanted_key = folded_key(wanted);
+    let other_key = folded_key(other);
+    if equivalent(&wanted_key, &other_key) { return 1.; }
+
+    let wanted_parts = artist_credit_parts(wanted);
+    let other_parts = artist_credit_parts(other);
+    if let (Some(a), Some(b)) = (&wanted_parts, &other_parts) {
+        // Compare complete artist lists, not individual words or overlapping
+        // names. A shared collaborator must not match two different credits.
+        if a.len() == b.len() && a.iter().zip(b).all(|(a, b)| equivalent(a, b)) {
+            return 0.99;
+        }
+        return 0.;
+    }
+
+    // Preserve the existing explicit featuring-credit handling, including
+    // metadata that omits a guest. Do not treat arbitrary collaborations as
+    // subsets, or let edit distance merge incompatible artist lists.
+    let (a, a_credit) = featured(&wanted_key);
+    let (b, b_credit) = featured(&other_key);
     if let (Some(a), Some(b)) = (a_credit, b_credit)
         && !equivalent(a, b)
     {
         return 0.;
     }
     if equivalent(a, b) { return 0.98; }
+    if wanted_parts.is_some() || other_parts.is_some() { return 0.; }
     relative_similarity(a, b, 0.90, 8)
 }
 
@@ -968,35 +1004,41 @@ impl Discogs {
         let title = normalized(&t.title);
         let prefix = track_search_prefix(&t.title);
         let wanted_title = track_match_key(&t.title);
-        let wanted_artist = folded_key(&t.artist);
+        let wanted_artist = t.artist.as_str();
         let wanted_album = t.album.as_deref().map(album_match_key).unwrap_or_default();
-        if wanted_title.is_empty() || wanted_artist.is_empty() { return Ok(()); }
+        if wanted_title.is_empty() || folded_key(wanted_artist).is_empty() { return Ok(()); }
         let previous = previous.filter(|_| cfg.discogs.sequence_matching);
         let old_id = previous.and_then(|t| t.extra.get("discogs_release_id")).and_then(Value::as_i64);
         let old_idx = previous.and_then(|t| t.extra.get("discogs_track_index")).and_then(Value::as_i64);
         let context = MatchContext {
-            title: &wanted_title, artist: &wanted_artist, album: &wanted_album,
+            title: &wanted_title, artist: wanted_artist, album: &wanted_album,
             old_id, old_idx, duration_ms: t.duration_ms,
         };
 
         // Album/artist-first search, using the current local collection. This
         // also finds tracks whose title spelling would never match a SQL prefix.
-        // Scan only release metadata here; the track query fetches candidates
-        // from those releases and the independent title/artist search below.
+        // Scan release metadata and distinct track-level artist credits, not
+        // every full track row. Compilation artists may differ from their
+        // track artists; legacy SQL keys alone lose collaboration separators.
         let releases = self.db.query("SELECT release_id,title,artist FROM discogs_releases", [])?;
         let release_ids = releases.iter().filter_map(|row| {
             let id = row["release_id"].as_i64()?;
-            let artist = artist_similarity(&wanted_artist, row["artist"].as_str().unwrap_or(""));
+            let artist = artist_similarity(wanted_artist, row["artist"].as_str().unwrap_or(""));
             let album = album_similarity(&wanted_album, row["title"].as_str().unwrap_or(""));
             // Include compilations via the album path; the individual track's
             // artist is checked below, not assumed from the release artist.
             (Some(id) == old_id || artist >= 0.90 || album >= 0.90).then_some(id)
         }).collect::<Vec<_>>();
+        let track_artists = self.db.query("SELECT DISTINCT artist FROM discogs_tracks", [])?;
+        let artist_credits = track_artists.iter().filter_map(|row| {
+            let artist = row["artist"].as_str()?;
+            (artist_similarity(wanted_artist, artist) >= 0.90).then_some(artist)
+        }).collect::<Vec<_>>();
         // json_each avoids SQLite's bound-parameter limit for large collections.
         // No arbitrary LIMIT: it could hide a better or ambiguous candidate.
         let matches = self.db.query(
-            "SELECT t.*,r.title release_title,r.artist release_artist,r.cover_url,r.year,r.label,r.catalog_number FROM discogs_tracks t JOIN discogs_releases r USING(release_id) WHERE t.release_id IN (SELECT value FROM json_each(?)) OR t.normalized_title=? OR replace(t.normalized_title,' ','')=replace(?,' ','') OR t.normalized_title LIKE ? OR t.normalized_artist=?",
-            params![serde_json::to_string(&release_ids)?, title, title, format!("{prefix}%"), normalized(&t.artist)],
+            "SELECT t.*,r.title release_title,r.artist release_artist,r.cover_url,r.year,r.label,r.catalog_number FROM discogs_tracks t JOIN discogs_releases r USING(release_id) WHERE t.release_id IN (SELECT value FROM json_each(?)) OR t.normalized_title=? OR replace(t.normalized_title,' ','')=replace(?,' ','') OR t.normalized_title LIKE ? OR t.normalized_artist=? OR t.artist IN (SELECT value FROM json_each(?))",
+            params![serde_json::to_string(&release_ids)?, title, title, format!("{prefix}%"), normalized(&t.artist), serde_json::to_string(&artist_credits)?],
         )?;
         let mut rejected = std::collections::BTreeMap::<&str, usize>::new();
         let mut ranked = matches.iter().filter_map(|row| match context.score(row) {
@@ -1014,7 +1056,14 @@ impl Discogs {
                 row["release_id"], row["track_index"], row["release_title"], row["title"],
                 e.title, e.artist, e.album, e.sequence, e.score
             )).collect::<Vec<_>>().join("; ");
-            self.db.log("DEBUG", &format!("Discogs match for {} – {} (album {:?}): {reason}; {} contextual releases, {} candidate tracks, {} eligible; rejected {:?}; minimum {:.3}; top: {top}", t.artist, t.title, t.album, release_ids.len(), matches.len(), ranked.len(), rejected, cfg.discogs.min_match_confidence));
+            let rejected_artists = if accepted { String::new() } else {
+                matches.iter().filter(|row| {
+                    title_similarity(&wanted_title, &track_match_key(row["title"].as_str().unwrap_or("")), 1.) == 1.
+                        && artist_similarity(wanted_artist, row["artist"].as_str().unwrap_or("")) < 0.90
+                }).take(3).map(|row| format!("#{}:{} {:?} [artist {:.3}]", row["release_id"], row["track_index"], row["artist"], artist_similarity(wanted_artist, row["artist"].as_str().unwrap_or(""))))
+                    .collect::<Vec<_>>().join("; ")
+            };
+            self.db.log("DEBUG", &format!("Discogs match for {} – {} (album {:?}): {reason}; {} contextual releases, {} matching track artist credits, {} candidate tracks, {} eligible; rejected {:?}; minimum {:.3}; top: {top}; rejected artist credits: {rejected_artists}", t.artist, t.title, t.album, release_ids.len(), artist_credits.len(), matches.len(), ranked.len(), rejected, cfg.discogs.min_match_confidence));
         }
         let chosen = best.filter(|_| accepted).map(|(row, e)| (*row, e.score, e.title < 1.));
         if let Some((v, score, was_typo)) = chosen {
@@ -1484,6 +1533,78 @@ mod contextual_matching_tests {
 
     fn track(title: &str, artist: &str, album: Option<&str>) -> Track {
         Track { title: title.into(), artist: artist.into(), album: album.map(str::to_owned), ..Default::default() }
+    }
+
+    #[test]
+    fn collaboration_credits_match_complete_artist_lists() {
+        let aliases = [
+            "North Star & Silver Lake", "North Star and Silver Lake",
+            "North Star x Silver Lake", "North Star × Silver Lake",
+            "North Star, Silver Lake", "Silver Lake with North Star",
+            "North Star feat. Silver Lake", "North Star (Featuring Silver Lake)",
+            "North Star / Silver Lake", "North Star + Silver Lake",
+            "North Star ft. Silver Lake", "North Star; Silver Lake",
+        ];
+        for left in aliases {
+            for right in aliases {
+                assert!(artist_similarity(left, right) >= 0.98, "{left} / {right}");
+            }
+        }
+        assert_eq!(artist_similarity("North Star & Silver Lake", "North Star & Silver Lakes"), 0.);
+        assert_eq!(artist_similarity("North Star & Silver Lake", "North Star"), 0.);
+        assert_eq!(artist_similarity("North Star, Silver Lake", "North Star, Silver Lake, Guest"), 0.);
+        assert_eq!(artist_similarity("North Star feat. Silver Lake", "North Star feat. Other Guest"), 0.);
+        assert_eq!(artist_similarity("North Star feat. Silver Lake", "North Star"), 0.98);
+        assert_eq!(artist_similarity("Earth, Wind & Fire", "Earth, Wind & Fire"), 1.);
+        assert_eq!(artist_similarity("Artist X", "Artist X"), 1.);
+        assert_eq!(artist_similarity("North Star, Silver Lake, and Guest", "Guest × Silver Lake × North Star"), 0.99);
+        assert_eq!(artist_similarity("North Star, Silver Lake, & Guest", "Guest, North Star, Silver Lake"), 0.99);
+        assert_eq!(artist_similarity("Group 1 & Guest", "Group 2 & Guest"), 0.);
+    }
+
+    #[test]
+    fn collaboration_matches_collection_compilation_despite_different_album() {
+        let (_dir, d, cfg) = fixture();
+        release(&d, 70, "Collected EPs", "North Star, Silver Lake", &[
+            ("Night Train", "North Star, Silver Lake", 170),
+            ("Other Song", "North Star, Silver Lake", 190),
+        ]);
+        release(&d, 71, "Other Record", "North Star, Silver Lakes", &[
+            ("Night Train", "North Star, Silver Lakes", 170),
+        ]);
+        for credit in ["North Star & Silver Lake", "Silver Lake x North Star"] {
+            let mut recognized = track("night train", credit, Some("Night Train - Single"));
+            d.enrich(&mut recognized, &cfg, None).unwrap();
+            assert_eq!(recognized.extra["discogs_release_id"], 70);
+            assert_eq!(recognized.extra["discogs_track_index"], 1);
+            assert!(recognized.extra["discogs_confidence"].as_f64().unwrap() >= 0.72);
+        }
+    }
+
+    #[test]
+    fn track_artist_credit_search_finds_aliases_on_various_artist_release() {
+        let (_dir, d, cfg) = fixture();
+        release(&d, 72, "Collected Works", "Various", &[
+            ("Rock & Roll", "North Star, Silver Lake", 180),
+        ]);
+        // Neither the album nor the legacy normalized title/artist SQL keys
+        // match. The distinct track-artist path must retrieve this candidate.
+        let mut recognized = track("Rock and Roll", "Silver Lake x North Star", Some("Original Single"));
+        d.enrich(&mut recognized, &cfg, None).unwrap();
+        assert_eq!(recognized.extra["discogs_release_id"], 72);
+    }
+
+    #[test]
+    fn equivalent_collaboration_credits_do_not_resolve_ambiguous_pressings() {
+        let (_dir, d, cfg) = fixture();
+        for id in [73, 74] {
+            release(&d, id, "Collected EPs", "North Star, Silver Lake", &[
+                ("Night Train", "North Star, Silver Lake", 180),
+            ]);
+        }
+        let mut recognized = track("Night Train", "North Star & Silver Lake", Some("Original Single"));
+        d.enrich(&mut recognized, &cfg, None).unwrap();
+        assert!(!recognized.extra.contains_key("discogs_release_id"));
     }
 
     #[test]
