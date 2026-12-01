@@ -8,7 +8,11 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use std::{path::PathBuf, sync::Arc};
 use tower::ServiceExt;
-use vinylpi64::{api::{App, router}, config::Config, model::{Mode, Track}};
+use vinylpi64::{
+    api::{App, router},
+    config::Config,
+    model::{Mode, Track},
+};
 
 async fn app() -> (tempfile::TempDir, Arc<App>) {
     let tmp = tempfile::tempdir().unwrap();
@@ -17,7 +21,11 @@ async fn app() -> (tempfile::TempDir, Arc<App>) {
     let mut config = Config::default();
     config.behavior.vinyl_auto_wake_enabled = false;
     config.audio.pickup_usage.enabled = false;
-    std::fs::write(tmp.path().join("config.json"), serde_json::to_vec(&config).unwrap()).unwrap();
+    std::fs::write(
+        tmp.path().join("config.json"),
+        serde_json::to_vec(&config).unwrap(),
+    )
+    .unwrap();
     let app = App::new(root, tmp.path().to_owned(), 5000).unwrap();
     (tmp, app)
 }
@@ -30,7 +38,10 @@ async fn request(
     headers: &[(&str, &str)],
 ) -> (StatusCode, Value) {
     let mut builder = Request::builder().method(method).uri(uri);
-    if !headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("host")) {
+    if !headers
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("host"))
+    {
         builder = builder.header(header::HOST, "localhost:5000");
     }
     for &(name, value) in headers {
@@ -52,11 +63,18 @@ async fn get(app: &Arc<App>, uri: &str) -> (StatusCode, Value) {
     request(app, "GET", uri, None, &[]).await
 }
 async fn post(app: &Arc<App>, uri: &str, body: Value) -> (StatusCode, Value) {
-    request(app, "POST", uri, Some(body), &[("content-type", "application/json")]).await
+    request(
+        app,
+        "POST",
+        uri,
+        Some(body),
+        &[("content-type", "application/json")],
+    )
+    .await
 }
 
 #[tokio::test]
-async fn server_exposes_core_api_contracts() {
+async fn core_contracts() {
     let (_tmp, server) = app().await;
     let (status, health) = get(&server, "/api/health").await;
     assert_eq!(status, StatusCode::OK);
@@ -78,14 +96,35 @@ async fn server_exposes_core_api_contracts() {
 }
 
 #[tokio::test]
-async fn config_updates_are_validated_atomic_persistent_and_resettable() {
+async fn config_lifecycle() {
     let (tmp, server) = app().await;
     let (_, original) = get(&server, "/api/config").await;
-    assert_eq!(post(&server, "/api/config", json!({"audio":{"sample_seconds":7}})).await.0, StatusCode::OK);
-    assert_eq!(post(&server, "/api/config", json!({"behavior":{"loop_delay_seconds":2}})).await.0, StatusCode::OK);
+    assert_eq!(
+        post(
+            &server,
+            "/api/config",
+            json!({"audio":{"sample_seconds":7}})
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        post(
+            &server,
+            "/api/config",
+            json!({"behavior":{"loop_delay_seconds":2}})
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
     let (_, configured) = get(&server, "/api/config").await;
     assert_eq!(configured["audio"]["sample_seconds"].as_f64(), Some(7.0));
-    assert_eq!(configured["behavior"]["loop_delay_seconds"].as_f64(), Some(2.0));
+    assert_eq!(
+        configured["behavior"]["loop_delay_seconds"].as_f64(),
+        Some(2.0)
+    );
     let persisted = std::fs::read(tmp.path().join("config.json")).unwrap();
     // Bad type, out-of-range value and path traversal must not modify the file.
     for invalid in [
@@ -93,41 +132,78 @@ async fn config_updates_are_validated_atomic_persistent_and_resettable() {
         json!({"audio":{"channels":"two"}}),
         json!({"fallback":{"image_path":"../../outside.png"}}),
     ] {
-        assert_eq!(post(&server, "/api/config", invalid).await.0, StatusCode::BAD_REQUEST);
-        assert_eq!(std::fs::read(tmp.path().join("config.json")).unwrap(), persisted);
+        assert_eq!(
+            post(&server, "/api/config", invalid).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            std::fs::read(tmp.path().join("config.json")).unwrap(),
+            persisted
+        );
     }
-    assert_eq!(post(&server, "/api/config/reset", json!({})).await.0, StatusCode::OK);
+    assert_eq!(
+        post(&server, "/api/config/reset", json!({})).await.0,
+        StatusCode::OK
+    );
     let (_, reset) = get(&server, "/api/config").await;
-    assert_eq!(reset["audio"]["sample_seconds"], original["audio"]["sample_seconds"]);
-    assert_eq!(reset["behavior"]["loop_delay_seconds"], original["behavior"]["loop_delay_seconds"]);
+    assert_eq!(
+        reset["audio"]["sample_seconds"],
+        original["audio"]["sample_seconds"]
+    );
+    assert_eq!(
+        reset["behavior"]["loop_delay_seconds"],
+        original["behavior"]["loop_delay_seconds"]
+    );
     server.shutdown().await.unwrap();
 }
 
 #[tokio::test]
-async fn source_switch_rejects_unavailable_spotify_without_changing_runtime_state() {
+async fn rejects_unavailable_source() {
     let (_tmp, server) = app().await;
     assert_eq!(get(&server, "/api/source").await.1["mode"], "off");
-    assert_eq!(post(&server, "/api/source", json!({"mode":"invalid"})).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        post(&server, "/api/source", json!({"mode":"invalid"}))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
     // No Spotify credentials are configured: the API must not report a successful switch.
-    assert_eq!(post(&server, "/api/source", json!({"mode":"spotify"})).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        post(&server, "/api/source", json!({"mode":"spotify"}))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
     assert_eq!(get(&server, "/api/source").await.1["mode"], "off");
-    assert_eq!(post(&server, "/api/source", json!({"mode":"off"})).await.0, StatusCode::OK);
+    assert_eq!(
+        post(&server, "/api/source", json!({"mode":"off"})).await.0,
+        StatusCode::OK
+    );
     server.shutdown().await.unwrap();
 }
 
 #[tokio::test]
-async fn stats_api_filters_real_persisted_plays_by_source_and_year() {
+async fn stats_filters() {
     let (_tmp, server) = app().await;
     let vinyl = Track {
-        artist: "Vinyl group".into(), title: "Track one".into(), album: Some("Record".into()),
-        genre: Some("Rock".into()), ..Default::default()
+        artist: "Vinyl group".into(),
+        title: "Track one".into(),
+        album: Some("Record".into()),
+        genre: Some("Rock".into()),
+        ..Default::default()
     };
     let spotify = Track {
-        artist: "Streaming group".into(), title: "Track two".into(), album: Some("Stream".into()),
-        track_id: Some("spotify:unique-track".into()), ..Default::default()
+        artist: "Streaming group".into(),
+        title: "Track two".into(),
+        album: Some("Stream".into()),
+        track_id: Some("spotify:unique-track".into()),
+        ..Default::default()
     };
     server.db.record_play(Mode::Vinyl, &vinyl, true).unwrap();
-    server.db.record_play(Mode::Spotify, &spotify, false).unwrap();
+    server
+        .db
+        .record_play(Mode::Spotify, &spotify, false)
+        .unwrap();
     let (_, v) = get(&server, "/api/stats?scope=vinyl").await;
     let (_, s) = get(&server, "/api/stats?scope=spotify").await;
     let (_, combined) = get(&server, "/api/stats?scope=combined").await;
@@ -137,17 +213,26 @@ async fn stats_api_filters_real_persisted_plays_by_source_and_year() {
     assert_eq!(combined["top_songs"].as_array().unwrap().len(), 2);
     let (_, events) = get(&server, "/api/stats/events?scope=combined").await;
     assert!(events["events"].as_array().unwrap().len() >= 2);
-    assert_eq!(get(&server, "/api/stats?year=2000").await.1["top_songs"], json!([]));
-    for uri in ["/api/stats?scope=invalid", "/api/stats?year=20x6", "/api/stats?year=1999"] {
+    assert_eq!(
+        get(&server, "/api/stats?year=2000").await.1["top_songs"],
+        json!([])
+    );
+    for uri in [
+        "/api/stats?scope=invalid",
+        "/api/stats?year=20x6",
+        "/api/stats?year=1999",
+    ] {
         assert_eq!(get(&server, uri).await.0, StatusCode::BAD_REQUEST);
     }
     server.shutdown().await.unwrap();
 }
 
 #[tokio::test]
-async fn logs_are_filterable_incremental_and_clearable_without_deleting_history() {
+async fn log_lifecycle() {
     let (_tmp, server) = app().await;
-    let baseline = get(&server, "/api/logs/summary").await.1["unread"].as_i64().unwrap();
+    let baseline = get(&server, "/api/logs/summary").await.1["unread"]
+        .as_i64()
+        .unwrap();
     server.db.log("WARNING", "unique diagnostic warning");
     server.db.log("ERROR", "unique diagnostic error");
     let (_, issues) = get(&server, "/api/logs?level=issues&limit=100&search=unique").await;
@@ -156,107 +241,253 @@ async fn logs_are_filterable_incremental_and_clearable_without_deleting_history(
     let (_, errors) = get(&server, "/api/logs?level=errors&search=unique").await;
     assert_eq!(errors["entries"].as_array().unwrap().len(), 1);
     assert_eq!(errors["entries"][0]["message"], "unique diagnostic error");
-    let (_, next) = get(&server, &format!("/api/logs?level=issues&after={first_id}&search=unique")).await;
+    let (_, next) = get(
+        &server,
+        &format!("/api/logs?level=issues&after={first_id}&search=unique"),
+    )
+    .await;
     assert_eq!(next["entries"].as_array().unwrap().len(), 1);
-    assert_eq!(get(&server, "/api/logs?level=invalid").await.0, StatusCode::BAD_REQUEST);
-    assert!(get(&server, "/api/logs/summary").await.1["unread"].as_i64().unwrap() >= baseline + 2);
-    assert_eq!(post(&server, "/api/logs/clear", json!({})).await.0, StatusCode::OK);
+    assert_eq!(
+        get(&server, "/api/logs?level=invalid").await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert!(
+        get(&server, "/api/logs/summary").await.1["unread"]
+            .as_i64()
+            .unwrap()
+            >= baseline + 2
+    );
+    assert_eq!(
+        post(&server, "/api/logs/clear", json!({})).await.0,
+        StatusCode::OK
+    );
     assert_eq!(get(&server, "/api/logs/summary").await.1["unread"], 0);
-    assert_eq!(get(&server, "/api/logs?level=issues&search=unique").await.1["entries"], json!([]));
-    assert_eq!(get(&server, "/api/logs?level=issues&history=1&search=unique").await.1["entries"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        get(&server, "/api/logs?level=issues&search=unique").await.1["entries"],
+        json!([])
+    );
+    assert_eq!(
+        get(&server, "/api/logs?level=issues&history=1&search=unique")
+            .await
+            .1["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
     server.shutdown().await.unwrap();
 }
 
 #[tokio::test]
-async fn unsafe_requests_are_rejected_before_mutation() {
+async fn rejects_unsafe_requests() {
     let (_tmp, server) = app().await;
     for headers in [
         [("host", "attacker.example")],
         [("origin", "https://attacker.example")],
         [("sec-fetch-site", "cross-site")],
     ] {
-        let (status, _) = request(&server, "POST", "/api/config", Some(json!({"audio":{"sample_seconds":8}})), &headers).await;
+        let (status, _) = request(
+            &server,
+            "POST",
+            "/api/config",
+            Some(json!({"audio":{"sample_seconds":8}})),
+            &headers,
+        )
+        .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
     }
-    assert_eq!(request(&server, "POST", "/api/config", Some(json!({})), &[("content-type", "text/plain")]).await.0, StatusCode::UNSUPPORTED_MEDIA_TYPE);
-    assert_eq!(post(&server, "/api/ha/music_mode/on", json!({})).await.0, StatusCode::UNAUTHORIZED);
-    assert_ne!(get(&server, "/api/config").await.1["audio"]["sample_seconds"].as_f64(), Some(8.0));
+    assert_eq!(
+        request(
+            &server,
+            "POST",
+            "/api/config",
+            Some(json!({})),
+            &[("content-type", "text/plain")]
+        )
+        .await
+        .0,
+        StatusCode::UNSUPPORTED_MEDIA_TYPE
+    );
+    assert_eq!(
+        post(&server, "/api/ha/music_mode/on", json!({})).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_ne!(
+        get(&server, "/api/config").await.1["audio"]["sample_seconds"].as_f64(),
+        Some(8.0)
+    );
     server.shutdown().await.unwrap();
 }
 
 #[tokio::test]
-async fn sse_starts_with_status_and_background_tasks_stop_cleanly() {
+async fn sse_shutdown() {
     let (_tmp, server) = app().await;
-    let response = router(server.clone()).oneshot(
-        Request::builder().uri("/api/events").header("host", "localhost:5000")
-            .body(Body::empty()).unwrap(),
-    ).await.unwrap();
+    let response = router(server.clone())
+        .oneshot(
+            Request::builder()
+                .uri("/api/events")
+                .header("host", "localhost:5000")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.headers()[header::CONTENT_TYPE], "text/event-stream");
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/event-stream"
+    );
     let mut body = response.into_body();
     let frame = tokio::time::timeout(std::time::Duration::from_secs(3), body.frame())
-        .await.unwrap().unwrap().unwrap();
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
     assert!(String::from_utf8_lossy(frame.data_ref().unwrap()).contains("event: status"));
-    drop(body);
     server.shutdown().await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        while body.frame().await.is_some() {}
+    })
+    .await
+    .expect("SSE must close on shutdown");
     assert!(server.tasks.is_empty());
 }
 
 #[tokio::test]
-async fn library_delete_requires_explicit_song_keys_and_updates_artist_counts() {
+async fn library_delete() {
     let (_tmp, server) = app().await;
-    let song = Track { artist: "Band".into(), title: "False hit".into(), album: Some("Album".into()), ..Default::default() };
-    let other = Track { artist: "Band".into(), title: "Valid hit".into(), album: Some("Album".into()), ..Default::default() };
-    server.db.record_play(Mode::Vinyl,&song,false).unwrap();
-    server.db.record_play(Mode::Vinyl,&other,false).unwrap();
-    server.db.record_play(Mode::Vinyl,&other,false).unwrap();
-    let (_, search) = get(&server,"/api/stats/search?scope=vinyl&type=song&q=false").await;
+    let song = Track {
+        artist: "Band".into(),
+        title: "False hit".into(),
+        album: Some("Album".into()),
+        ..Default::default()
+    };
+    let other = Track {
+        artist: "Band".into(),
+        title: "Valid hit".into(),
+        album: Some("Album".into()),
+        ..Default::default()
+    };
+    server.db.record_play(Mode::Vinyl, &song, false).unwrap();
+    server.db.record_play(Mode::Vinyl, &other, false).unwrap();
+    server.db.record_play(Mode::Vinyl, &other, false).unwrap();
+    let (_, search) = get(&server, "/api/stats/search?scope=vinyl&type=song&q=false").await;
     let entries = search["items"][0]["delete_entries"].clone();
-    assert_eq!(entries[0]["source"],"vinyl");
-    assert_eq!(post(&server,"/api/stats/song/delete",json!({"entries":[]})).await.0,StatusCode::BAD_REQUEST);
-    let (status,result) = post(&server,"/api/stats/song/delete",json!({"entries":entries})).await;
-    assert_eq!(status,StatusCode::OK,"{result}");
-    assert_eq!(result["removed_plays"],1);
-    assert_eq!(get(&server,"/api/stats?scope=vinyl").await.1["top_artists"][0]["count"],2);
-    assert_eq!(get(&server,"/api/stats/search?scope=vinyl&type=song&q=false").await.1["total"],0);
+    assert_eq!(entries[0]["source"], "vinyl");
+    assert_eq!(
+        post(&server, "/api/stats/song/delete", json!({"entries":[]}))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    let (status, result) = post(
+        &server,
+        "/api/stats/song/delete",
+        json!({"entries":entries}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["removed_plays"], 1);
+    assert_eq!(
+        get(&server, "/api/stats?scope=vinyl").await.1["top_artists"][0]["count"],
+        2
+    );
+    assert_eq!(
+        get(&server, "/api/stats/search?scope=vinyl&type=song&q=false")
+            .await
+            .1["total"],
+        0
+    );
     server.shutdown().await.unwrap();
 }
 
 #[tokio::test]
-async fn recent_history_and_counter_edit_api_are_source_scoped_and_atomic() {
+async fn history_edit() {
     let (_tmp, server) = app().await;
-    let track = Track { artist:"Test artist".into(), title:"A track".into(),
-        album:Some("Test album".into()), cover_url:Some("https://example.org/art.jpg".into()), ..Default::default() };
-    for _ in 0..3 { server.db.record_play(Mode::Vinyl, &track, false).unwrap(); }
-    server.db.seconds(Mode::Vinyl, Some(&track.key(Mode::Vinyl)), 150., false).unwrap();
+    let track = Track {
+        artist: "Test artist".into(),
+        title: "A track".into(),
+        album: Some("Test album".into()),
+        cover_url: Some("https://example.org/art.jpg".into()),
+        ..Default::default()
+    };
+    for _ in 0..3 {
+        server.db.record_play(Mode::Vinyl, &track, false).unwrap();
+    }
+    server
+        .db
+        .seconds(Mode::Vinyl, Some(&track.key(Mode::Vinyl)), 150., false)
+        .unwrap();
     let (status, recent) = get(&server, "/api/stats/recent?scope=vinyl&limit=2").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(recent["items"].as_array().unwrap().len(), 2);
     assert_eq!(recent["has_more"], true);
-    assert_eq!(recent["items"][0]["cover_url"], "https://example.org/art.jpg");
-    assert!(get(&server, "/api/stats/recent?scope=invalid").await.0.is_client_error());
+    assert_eq!(
+        recent["items"][0]["cover_url"],
+        "https://example.org/art.jpg"
+    );
+    assert!(
+        get(&server, "/api/stats/recent?scope=invalid")
+            .await
+            .0
+            .is_client_error()
+    );
 
-    let (_, found) = get(&server, "/api/stats/search?scope=vinyl&type=song&q=A%20track").await;
+    let (_, found) = get(
+        &server,
+        "/api/stats/search?scope=vinyl&type=song&q=A%20track",
+    )
+    .await;
     let edit = json!({"entries":found["items"][0]["delete_entries"],
         "expected_count":3,"new_count":1,"year":null});
-    assert_eq!(post(&server, "/api/stats/song/edit", edit.clone()).await.0, StatusCode::OK);
-    assert_eq!(get(&server, "/api/stats/recent?scope=vinyl").await.1["items"].as_array().unwrap().len(), 1);
-    assert_eq!(get(&server, "/api/stats?scope=vinyl").await.1["top_songs"][0]["count"], 1);
+    assert_eq!(
+        post(&server, "/api/stats/song/edit", edit.clone()).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        get(&server, "/api/stats/recent?scope=vinyl").await.1["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        get(&server, "/api/stats?scope=vinyl").await.1["top_songs"][0]["count"],
+        1
+    );
     // 150 recorded seconds / 3 plays * 1 remaining play = 50 seconds.
     // The public total_minutes_listened is intentionally an integer of full minutes.
-    assert_eq!(get(&server, "/api/stats?scope=vinyl").await.1["total_minutes_listened"], 0);
-    let lifetime = server.db.query("SELECT total_seconds FROM listening_totals WHERE id=1", []).unwrap();
+    assert_eq!(
+        get(&server, "/api/stats?scope=vinyl").await.1["total_minutes_listened"],
+        0
+    );
+    let lifetime = server
+        .db
+        .query("SELECT total_seconds FROM listening_totals WHERE id=1", [])
+        .unwrap();
     assert!((lifetime[0]["total_seconds"].as_f64().unwrap() - 50.0).abs() < 0.001);
-    let yearly = server.db.query("SELECT seconds FROM yearly_usage WHERE source='vinyl' AND kind='listening'", []).unwrap();
+    let yearly = server
+        .db
+        .query(
+            "SELECT seconds FROM yearly_usage WHERE source='vinyl' AND kind='listening'",
+            [],
+        )
+        .unwrap();
     assert!((yearly[0]["seconds"].as_f64().unwrap() - 50.0).abs() < 0.001);
     // A submitted stale counter or a request to increase it cannot change history.
-    assert_eq!(post(&server, "/api/stats/song/edit", edit).await.0, StatusCode::BAD_REQUEST);
-    assert_eq!(get(&server, "/api/stats?scope=vinyl").await.1["top_songs"][0]["count"], 1);
+    assert_eq!(
+        post(&server, "/api/stats/song/edit", edit).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        get(&server, "/api/stats?scope=vinyl").await.1["top_songs"][0]["count"],
+        1
+    );
     server.shutdown().await.unwrap();
 }
 
 #[tokio::test]
-async fn web_update_requires_private_token_and_does_not_queue_unauthorized_requests() {
+async fn update_requires_token() {
     let (tmp, server) = app().await;
     let dir = tmp.path().join(".web-update");
     std::fs::create_dir(&dir).unwrap();
@@ -265,11 +496,73 @@ async fn web_update_requires_private_token_and_does_not_queue_unauthorized_reque
     assert_eq!(status, StatusCode::OK);
     assert_eq!(progress["state"], "idle");
     let body = json!({"commit":"b".repeat(40)});
-    assert_eq!(post(&server, "/api/update/install", body.clone()).await.0, StatusCode::FORBIDDEN);
-    let (status, _) = request(&server, "POST", "/api/update/install", Some(body), &[
-        ("content-type", "application/json"), ("x-vinylpi-update-token", "wrong")
-    ]).await;
+    assert_eq!(
+        post(&server, "/api/update/install", body.clone()).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, _) = request(
+        &server,
+        "POST",
+        "/api/update/install",
+        Some(body),
+        &[
+            ("content-type", "application/json"),
+            ("x-vinylpi-update-token", "wrong"),
+        ],
+    )
+    .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert!(!dir.join("request").exists());
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn rejects_invalid_routes() {
+    let (_tmp, server) = app().await;
+    assert_eq!(get(&server, "/api/unknown").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        post(&server, "/api/health", json!({})).await.0,
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+    assert_eq!(get(&server, "/api/source").await.1["mode"], "off");
+    assert_eq!(
+        get(&server, "/api/recognizer/start").await.0,
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+    assert_eq!(get(&server, "/api/source").await.1["mode"], "off");
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn rejects_invalid_payloads() {
+    let (_tmp, server) = app().await;
+    for (uri, body, expected) in [
+        ("/api/source", "{broken".to_owned(), StatusCode::BAD_REQUEST),
+        (
+            "/api/pixoo/brightness",
+            "{\"brightness\":101}".to_owned(),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "/api/source",
+            "x".repeat(1024 * 1024 + 1),
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
+    ] {
+        let response = router(server.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(uri)
+                    .header("host", "localhost:5000")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+    }
+    assert_eq!(get(&server, "/api/source").await.1["mode"], "off");
     server.shutdown().await.unwrap();
 }

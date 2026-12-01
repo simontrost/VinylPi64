@@ -1,0 +1,196 @@
+function renderEmptyStatus(message = "No recognized song yet") {
+    setText("now-playing-label", "Now playing");
+    setText("song-artist", "");
+    setText("song-title", message);
+    setText("song-album", "");
+    setText("song-genre", "");
+
+    const genre = document.getElementById("song-genre");
+    if (genre) genre.classList.add("hidden");
+
+    const cover = document.getElementById("song-cover");
+    if (cover) cover.src = "/static/images/logo.webp";
+
+    document.getElementById("discogs-context")?.classList.add("hidden");
+    document.getElementById("discogs-add-link")?.classList.add("hidden");
+    document.getElementById("discogs-side-flip")?.classList.add("hidden");
+    resetDiscogsTracklist();
+
+    const songCard = document.querySelector(".song-card");
+    if (songCard) songCard.style.setProperty("--song-bg", "#2b2b34");
+}
+
+function renderStatus(status) {
+    document.dispatchEvent(new CustomEvent("vinylpi:visible-status", {
+        detail: { mode: status.source || "off" },
+    }));
+    const nextTrackKey = getTrackKey({
+        artist: status.artist,
+        title: status.title,
+        track_id: status.track_id,
+    });
+    const trackChanged = Boolean(currentTrackKey && nextTrackKey && currentTrackKey !== nextTrackKey);
+
+    if (trackChanged) resetTrackDependentUI();
+
+    updateCurrentTrack(status);
+    currentTrackKey = getTrackKey();
+
+    const isOff = CURRENT_TRACK.source === "off";
+    if (isOff) {
+        setText("now-playing-label", "Off");
+        setText("song-artist", "");
+        setText("song-title", CURRENT_TRACK.title || "Playback off");
+        setText("song-album", "");
+    } else {
+        setText(
+            "now-playing-label",
+            status.runout_detected ? "Turn record · run-out groove" : status.recognition_source === "predicted" ? "Predicted track" : status.recognition_source === "unconfirmed" ? "Waiting for recognition" : CURRENT_TRACK.discogsMatchSource === "sequence_inferred" ? "Likely playing" : "Now playing",
+        );
+        setText("song-artist", CURRENT_TRACK.artist || "Unknown artist");
+        setText("song-title", CURRENT_TRACK.title || "Unknown title");
+        setText("song-album", CURRENT_TRACK.album);
+    }
+
+    const genre = document.getElementById("song-genre");
+    if (genre) {
+        genre.textContent = CURRENT_TRACK.genre;
+        genre.classList.toggle("hidden", isOff || !CURRENT_TRACK.genre);
+    }
+
+    if (isOff) {
+        document.getElementById("discogs-context")?.classList.add("hidden");
+        document.getElementById("discogs-add-link")?.classList.add("hidden");
+        document.getElementById("discogs-side-flip")?.classList.add("hidden");
+        resetDiscogsTracklist();
+    } else {
+        renderDiscogsContext();
+    }
+
+    const cover = document.getElementById("song-cover");
+    if (cover) {
+        cover.src = CURRENT_TRACK.coverUrl || "/static/images/logo.webp";
+        cover.onerror = () => {
+            cover.onerror = null;
+            cover.src = "/static/images/logo.webp";
+        };
+    }
+
+    const songCard = document.querySelector(".song-card");
+    if (songCard) {
+        const color = Array.isArray(status.bg_color) && status.bg_color.length === 3
+            ? `rgb(${status.bg_color.map(v => Math.max(0, Math.min(255, Number(v) || 0))).join(", ")})`
+            : (typeof status.bg_color === "string" ? status.bg_color : "#2b2b34");
+        songCard.style.setProperty("--song-bg", color);
+    }
+}
+
+async function loadStatus() {
+    try {
+        const response = await fetch("/api/status", { cache: "no-store" });
+        if (!response.ok) throw new Error(`Status request failed: ${response.status}`);
+
+        const status = await response.json();
+        if (!status || status.status === null) {
+            renderEmptyStatus();
+            return;
+        }
+
+        renderStatus(status);
+    } catch (error) {
+        console.error(error);
+        renderEmptyStatus("Error loading track status");
+    }
+}
+
+async function loadRecognizerStatus() {
+    const statusElement = document.getElementById("rec-status-text");
+    const toggle = document.getElementById("recognizerToggle");
+    if (!statusElement || !toggle) return;
+
+    try {
+        const response = await fetch("/api/recognizer/status", { cache: "no-store" });
+        if (!response.ok) throw new Error(`Recognizer request failed: ${response.status}`);
+
+        const data = await response.json();
+        const running = Boolean(data.running);
+        toggle.checked = running;
+        statusElement.classList.toggle("rec-status-running", running);
+        statusElement.classList.toggle("rec-status-stopped", !running);
+        statusElement.textContent = running ? "Running" : "Stopped";
+    } catch (error) {
+        console.error(error);
+        statusElement.classList.remove("rec-status-running", "rec-status-stopped");
+        statusElement.textContent = "Status unavailable";
+    }
+}
+
+async function setRecognizerRunning(shouldRun) {
+    const toggle = document.getElementById("recognizerToggle");
+    const statusElement = document.getElementById("rec-status-text");
+    if (!toggle || !statusElement) return;
+
+    toggle.disabled = true;
+    statusElement.textContent = "Changing status…";
+
+    try {
+        const endpoint = shouldRun ? "/api/recognizer/start" : "/api/recognizer/stop";
+        const response = await fetch(endpoint, { method: "POST" });
+        if (!response.ok) throw new Error(`Recognizer update failed: ${response.status}`);
+    } catch (error) {
+        console.error(error);
+    } finally {
+        await loadRecognizerStatus();
+        toggle.disabled = false;
+    }
+}
+
+function startStatusFallbackPolling() {
+    if (!statusInterval) statusInterval = window.setInterval(loadStatus, 2000);
+}
+
+function stopStatusFallbackPolling() {
+    if (statusInterval) window.clearInterval(statusInterval);
+    statusInterval = null;
+}
+
+function startRecognizerPolling() {
+    if (!recognizerInterval) recognizerInterval = window.setInterval(loadRecognizerStatus, 5000);
+}
+
+function stopRecognizerPolling() {
+    if (recognizerInterval) window.clearInterval(recognizerInterval);
+    recognizerInterval = null;
+}
+
+function connectStatusEvents() {
+    if (statusEventSource || typeof EventSource === "undefined") {
+        if (typeof EventSource === "undefined") startStatusFallbackPolling();
+        return;
+    }
+
+    statusEventSource = new EventSource("/api/events");
+    statusEventSource.addEventListener("open", () => {
+        stopStatusFallbackPolling();
+    });
+    statusEventSource.addEventListener("status", (event) => {
+        try {
+            const status = JSON.parse(event.data);
+            if (!status || status.status === null) {
+                renderEmptyStatus();
+                return;
+            }
+            renderStatus(status);
+        } catch (error) {
+            console.error("Invalid status event", error);
+        }
+    });
+    statusEventSource.addEventListener("error", () => {
+        startStatusFallbackPolling();
+    });
+}
+
+function disconnectStatusEvents() {
+    statusEventSource?.close();
+    statusEventSource = null;
+}

@@ -1,4 +1,4 @@
-name: Rust CI and Pi ARM64
+name: CI and ARM64 release
 
 on:
   push:
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   test:
-    name: Rust and web UI tests
+    name: Quality checks
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -29,22 +29,26 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libasound2-dev
-      # Source updates can be applied directly from the patch archive.
-      # Normalize formatting in the CI checkout before the strict build checks.
-      - name: Normalize Rust formatting
-        run: cargo fmt --all
       - name: Formatting
         run: cargo fmt --all -- --check
       - name: Unit and API tests
         run: cargo test --locked --workspace
       - name: Clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - uses: taiki-e/install-action@cargo-audit
+      - name: Dependency audit
+        run: cargo audit
+      - name: Shell checks
+        run: |
+          sudo apt-get install -y shellcheck
+          find scripts -name '*.sh' -print0 | xargs -0 -r -n 1 bash -n
+          find scripts -name '*.sh' -exec shellcheck --severity=error {} +
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: JavaScript syntax
         run: |
-          for file in web/static/js/pages/*.js; do node --check "$file"; done
+          find web/static/js -name '*.js' -print0 | xargs -0 -r -n 1 node --check
 
   pi_arm64:
     name: Build Raspberry Pi Linux ARM64
@@ -139,8 +143,3 @@ jobs:
                 ;;
             esac
           done <<< "$assets"
-
-          # Retire the previous experimental release.
-          if gh release view rust-dev >/dev/null 2>&1; then
-            gh release delete rust-dev --yes
-          fi

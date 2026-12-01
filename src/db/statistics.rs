@@ -1,0 +1,140 @@
+use super::{Db, rows};
+use crate::model::{Mode, album_identity, canonical_album_name};
+use anyhow::{Result, ensure};
+use chrono::{Datelike, Local};
+use rusqlite::params;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+
+/// Group album editions without rewriting stored listening history.
+fn rank_albums(rows: Vec<Value>) -> Vec<Value> {
+    struct Album {
+        name: String,
+        artist: String,
+        cover_url: Option<String>,
+        count: i64,
+    }
+    let mut by_identity: HashMap<String, Album> = HashMap::new();
+    for row in rows {
+        let Some(raw_name) = row["name"].as_str() else {
+            continue;
+        };
+        let name = canonical_album_name(raw_name);
+        if name.is_empty() {
+            continue;
+        }
+        let artist = row["artist"].as_str().unwrap_or("");
+        let count = row["count"].as_i64().unwrap_or(0);
+        if count <= 0 {
+            continue;
+        }
+        let cover = row["cover_url"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let entry = by_identity
+            .entry(album_identity(artist, raw_name))
+            .or_insert_with(|| Album {
+                name,
+                artist: artist.to_owned(),
+                cover_url: None,
+                count: 0,
+            });
+        entry.count += count;
+        if entry.cover_url.is_none() {
+            entry.cover_url = cover;
+        }
+    }
+    let mut result = by_identity.into_values().collect::<Vec<_>>();
+    result.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
+    result
+        .into_iter()
+        .take(10)
+        .map(|a| {
+            json!({
+                "name": a.name,
+                "artist": a.artist,
+                "cover_url": a.cover_url,
+                "count": a.count,
+            })
+        })
+        .collect()
+}
+
+impl Db {
+    pub fn seconds(&self, mode: Mode, key: Option<&str>, seconds: f64, pickup: bool) -> Result<()> {
+        ensure!(
+            seconds.is_finite() && (0.0..=1800.).contains(&seconds),
+            "Invalid listening increment"
+        );
+        let table = if pickup {
+            "pickup_usage_totals"
+        } else if mode == Mode::Spotify {
+            "spotify_listening_totals"
+        } else {
+            "listening_totals"
+        };
+        self.with(|c|{let tx=c.transaction()?;tx.execute(&format!("UPDATE {table} SET total_seconds=total_seconds+? WHERE id=1"),[seconds])?;
+            tx.execute("INSERT INTO yearly_usage(source,year,kind,seconds) VALUES(?,?,?,?) ON CONFLICT(source,year,kind) DO UPDATE SET seconds=seconds+excluded.seconds",params![mode.as_str(),Local::now().year(),if pickup{"pickup"}else{"listening"},seconds])?;
+            if let Some(key)=key{
+                if !pickup {
+                    tx.execute("INSERT INTO yearly_song_seconds(source,year,song_key,seconds) VALUES(?,?,?,?) ON CONFLICT(source,year,song_key) DO UPDATE SET seconds=seconds+excluded.seconds",params![mode.as_str(),Local::now().year(),key,seconds])?;
+                }
+                if mode==Mode::Spotify{tx.execute("UPDATE spotify_songs SET listened_seconds=listened_seconds+? WHERE track_id=?",params![seconds,key])?;}else{tx.execute("UPDATE songs SET measured_listen_seconds=COALESCE(measured_listen_seconds,0)+? WHERE song_key=?",params![seconds,key])?;}}
+            tx.commit()?;Ok(())})
+    }
+    /// Return the last successfully recognized track for this source, not the
+    /// currently visible fallback/waiting state.
+    pub fn stats(&self, scope: &str, year: Option<i32>) -> Result<Value> {
+        ensure!(
+            ["vinyl", "spotify", "combined"].contains(&scope),
+            "Invalid scope"
+        );
+        self.with(|c|{
+            let filter="(?='combined' OR source=?) AND (? IS NULL OR year=?)";
+            let args=params![scope,scope,year,year];
+            let songs=rows(c,"WITH metadata AS(SELECT 'vinyl' source,song_key,cover_url,genre FROM songs UNION ALL SELECT 'spotify',track_id,cover_url,genre FROM spotify_songs) SELECT p.artist,p.title,MAX(p.album) album,MAX(m.cover_url) cover_url,MAX(m.genre) genre,SUM(p.count) count FROM yearly_plays p LEFT JOIN metadata m ON p.source=m.source AND p.song_key=m.song_key WHERE (?='combined' OR p.source=?) AND (? IS NULL OR year=?) GROUP BY lower(p.artist),lower(p.title) ORDER BY count DESC,p.title LIMIT 10",args)?;
+            let artists=rows(c,&format!("SELECT artist name,SUM(count) count FROM yearly_plays WHERE {filter} GROUP BY lower(artist) ORDER BY count DESC,name LIMIT 10"),args)?;
+            // Preserve per-source album/artist metadata until after we merge
+            // edition aliases. Never LIMIT before grouping: a "Meddle" session
+            // must be added to existing "Meddle (2016 Remaster)" sessions.
+            let album_rows=rows(c,r#"
+                SELECT y.source, y.album name, SUM(y.count) count,
+                    CASE WHEN y.source='vinyl' THEN
+                        COALESCE(
+                            (SELECT artist FROM album_covers WHERE lower(album)=lower(y.album) LIMIT 1),
+                            (SELECT artist FROM songs WHERE lower(album)=lower(y.album) ORDER BY play_count DESC LIMIT 1),
+                            (SELECT artist FROM yearly_plays WHERE source=y.source AND lower(album)=lower(y.album)
+                             GROUP BY artist ORDER BY SUM(count) DESC LIMIT 1), '')
+                    ELSE COALESCE(
+                            (SELECT artist FROM spotify_album_totals WHERE lower(album)=lower(y.album) LIMIT 1),
+                            (SELECT artist FROM spotify_songs WHERE lower(album)=lower(y.album) ORDER BY play_count DESC LIMIT 1),
+                            (SELECT artist FROM yearly_plays WHERE source=y.source AND lower(album)=lower(y.album)
+                             GROUP BY artist ORDER BY SUM(count) DESC LIMIT 1), '') END artist,
+                    CASE WHEN y.source='vinyl' THEN
+                        COALESCE(
+                            (SELECT cover_url FROM album_covers WHERE lower(album)=lower(y.album)
+                             AND trim(COALESCE(cover_url,''))!='' LIMIT 1),
+                            (SELECT cover_url FROM songs WHERE lower(album)=lower(y.album)
+                             AND trim(COALESCE(cover_url,''))!='' ORDER BY play_count DESC LIMIT 1))
+                    ELSE COALESCE(
+                            (SELECT cover_url FROM spotify_album_totals WHERE lower(album)=lower(y.album)
+                             AND trim(COALESCE(cover_url,''))!='' LIMIT 1),
+                            (SELECT cover_url FROM spotify_songs WHERE lower(album)=lower(y.album)
+                             AND trim(COALESCE(cover_url,''))!='' ORDER BY play_count DESC LIMIT 1)) END cover_url
+                FROM yearly_albums y
+                WHERE (?='combined' OR y.source=?) AND (? IS NULL OR y.year=?)
+                GROUP BY y.source, lower(y.album)
+            "#,args)?;
+            let albums=rank_albums(album_rows);
+            // The ranked album list may contain legacy sessions without cover art.
+            // The image gallery only shows albums for which artwork is known.
+            let album_covers = albums.iter().filter(|album| album["cover_url"].as_str().is_some_and(|url| !url.is_empty())).cloned().collect::<Vec<_>>();
+            let genres=rows(c,"WITH m AS(SELECT 'vinyl' source,song_key,genre FROM songs UNION ALL SELECT 'spotify',track_id,genre FROM spotify_songs) SELECT m.genre name,SUM(p.count) count FROM yearly_plays p JOIN m ON p.source=m.source AND p.song_key=m.song_key WHERE (?='combined' OR p.source=?) AND (? IS NULL OR year=?) AND m.genre IS NOT NULL AND trim(m.genre)!='' GROUP BY lower(m.genre) ORDER BY count DESC LIMIT 10",args)?;
+            let usage=rows(c,&format!("SELECT kind,SUM(seconds) seconds FROM yearly_usage WHERE {filter} GROUP BY kind"),args)?;
+            let get=|kind:&str|usage.iter().find(|v|v["kind"]==kind).and_then(|v|v["seconds"].as_f64()).unwrap_or(0.);
+            let coverage=rows(c,"WITH m AS(SELECT 'vinyl' source,song_key,genre,shazam_track_id FROM songs UNION ALL SELECT 'spotify',track_id,genre,NULL FROM spotify_songs) SELECT COUNT(DISTINCT p.source||p.song_key) songs_total,COUNT(DISTINCT CASE WHEN m.genre IS NOT NULL AND trim(m.genre)!='' THEN p.source||p.song_key END) songs_with_genre,COUNT(DISTINCT CASE WHEN m.shazam_track_id IS NOT NULL THEN p.source||p.song_key END) songs_with_shazam_id FROM yearly_plays p LEFT JOIN m ON p.source=m.source AND p.song_key=m.song_key WHERE (?='combined' OR p.source=?) AND (? IS NULL OR year=?)",args)?;
+            Ok(json!({"scope":scope,"year":year,"top_songs":songs,"top_artists":artists,"top_albums":albums,"top_album_covers":album_covers,"top_genres":genres,"radar_genres":genres.iter().take(6).collect::<Vec<_>>(),"total_minutes_listened":(get("listening")/60.) as i64,"pickup_usage_seconds":get("pickup"),"album_count_unit":if scope=="vinyl"{"session"}else{"listen"},"metadata_coverage":coverage.first()}))
+        })
+    }
+}

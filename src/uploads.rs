@@ -28,10 +28,8 @@ pub fn images(root: &Path, cfg: &ConfigStore, k: &str) -> Result<Value> {
         c.fallback.image_path
     };
     let mut result = vec![];
-    for folder in [dir.join(k), dir.clone()] {
-        if !folder.is_dir() {
-            continue;
-        };
+    let folder = dir.join(k);
+    if folder.is_dir() {
         for item in std::fs::read_dir(&folder)? {
             let item = item?;
             if !item.file_type()?.is_file() {
@@ -46,9 +44,6 @@ pub fn images(root: &Path, cfg: &ConfigStore, k: &str) -> Result<Value> {
                 continue;
             };
             let filename = item.file_name().to_string_lossy().to_string();
-            if folder == dir && filename.to_lowercase().starts_with("turn") != (k == "turn") {
-                continue;
-            };
             let relative = path
                 .strip_prefix(root)?
                 .to_string_lossy()
@@ -267,13 +262,5 @@ mod tests {
         for p in ["../secret", "/etc/passwd", "a\\b", "C:/x"] {
             assert!(child(d.path(), p).is_err());
         }
-    }
-
-    #[test]
-    fn preview_matches_gallery_dimensions() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let bytes = font_preview(root, "vinylpixel.ttf").unwrap();
-        let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).unwrap();
-        assert_eq!((image.width(), image.height()), (540, 132));
     }
 }

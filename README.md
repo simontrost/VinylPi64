@@ -73,12 +73,12 @@ Other hardware can work as well, but may require adjustments. A turntable withou
 
 ## Installation and deployment
 
-VinylPi64 is developed in Rust using the Axum framework, with an HTML/CSS/JavaScript frontend. The original Python implementation is available on the [`legacy-python` branch](https://github.com/simontrost/VinylPi64/tree/legacy-python) but is no longer actively maintained.
+VinylPi64 is developed in Rust using the Axum framework, with an HTML/CSS/JavaScript frontend.
 
-The prebuilt binaries currently target **64-bit Raspberry Pi OS (`aarch64`)**. They are published as experimental prereleases. Validate USB audio, Pixoo connectivity and your configuration before enabling automatic startup.
+The prebuilt binaries currently target **64-bit Raspberry Pi OS (`aarch64`)**. They are published as versioned releases. Validate USB audio, Pixoo connectivity and your configuration before enabling automatic startup.
 
 > [!IMPORTANT]
-> The following instructions are for a fresh installation. If you already have a Python or Rust installation, read [Existing installations](#existing-installations) first. Do not overwrite existing runtime data or run two instances controlling the same hardware.
+> These instructions are for a fresh installation. Preserve any existing `data/global` directory and local environment file. Do not run two instances controlling the same hardware.
 
 ### 1. Install system packages
 
@@ -134,7 +134,7 @@ http://vinylpi.local:8080/
 
 ### 5. Enable automatic startup (optional)
 
-Once you have verified the hardware and web interface, stop the manually started instance with Ctrl+C. Make sure any previous Python or Rust service is stopped and disabled before installing the new service.
+Once you have verified the hardware and web interface, stop the manually started instance with Ctrl+C. Make sure any other instance controlling the same hardware is stopped before installing the service.
 
 ```bash
 bash scripts/install-service.sh
@@ -161,7 +161,7 @@ cd ~/VinylPi64
 bash scripts/update.sh
 ```
 
-Each push to `master` triggers automated Rust tests, static analysis and a native ARM64 build through GitHub Actions. Successfully tested builds are published to the rolling, experimental [`rust-dev` release](https://github.com/simontrost/VinylPi64/releases/tag/rust-dev). If the build for the newest commit is not available yet, the updater stops without replacing the installed binary. Check [GitHub Actions](https://github.com/simontrost/VinylPi64/actions) before updating.
+Each push to `master` triggers automated tests, static analysis and a native ARM64 build through GitHub Actions. Tested binaries are published to the versioned release matching `Cargo.toml`, using the full commit hash in the archive filename. If the newest commit has no published build yet, the updater stops without replacing the installed executable. Check [GitHub Actions](https://github.com/simontrost/VinylPi64/actions) before updating.
 
 The updater automatically:
 
@@ -170,7 +170,7 @@ The updater automatically:
 - Verifies the commit identity and SHA-256 checksum.
 - Updates the source checkout using a fast-forward.
 - Stops the running systemd service, if installed and active.
-- Backs up the existing executable and runtime data.
+- Retains the existing executable temporarily for rollback.
 - Installs the new executable.
 - Restarts the previously running service and performs an HTTP health check.
 
@@ -179,66 +179,17 @@ Stop any manually started instance with Ctrl+C before updating. If the service w
 If the health check fails, the updater attempts to restore the previous executable and source checkout.
 
 > [!IMPORTANT]
-> Database migrations are not automatically rolled back. Runtime data backups are retained in `data/rust-update-backups/`. Keep backups until the updated installation has been verified.
+> Database schema changes are not automatically rolled back. Keep an independent backup of `data/global` before updating.
 
-## Existing installations
+### Browser updates (optional)
 
-### Previous Rust installations
+For the standard systemd installation, run `bash scripts/install-web-updater.sh` once as the VinylPi64 service user. The About page can then request a versioned update using the private update token. The separate systemd worker restarts the application and reports progress. Do not expose the dashboard publicly.
 
-Earlier Rust installations used the following deployment layout:
+## Persistent data
 
-| Component | Previous | Current |
-|---|---|---|
-| Branch | `refactor/rust` | `master` |
-| Project directory | `~/VinylPi64-rust` | `~/VinylPi64` |
-| Runtime data | `.rust-smoke-data/` | `data/global/` |
-| systemd service | `vinylpi64-rust.service` | `vinylpi64.service` |
-| Service installer | `scripts/install-rust-service.sh` | `scripts/install-service.sh` |
+Existing installations using `data/global` can update in place. The updater does not replace configuration, statistics, caches, or credentials. Stop the service before copying its SQLite database, or use a consistent SQLite backup.
 
-Existing installations must be migrated to the current deployment layout before using the new updater.
-
-If the Rust checkout still uses `refactor/rust`, ensure the working tree is clean and no local branch named `master` exists, then rename the branch and update its upstream:
-
-```bash
-cd ~/VinylPi64-rust
-git fetch origin --prune
-git switch refactor/rust
-git branch -m master
-git branch --set-upstream-to=origin/master master
-git merge-base --is-ancestor HEAD origin/master
-```
-
-The last command must succeed before continuing. Do not merge the old Python branch into Rust or pull the source independently of the matching binary.
-
-Stop and disable the old Rust service, back up the configuration, database and service unit, and move the existing checkout and runtime data to the new paths. If `~/VinylPi64` already contains a Python installation, preserve it separately first. Do not overwrite an existing `data/global` directory. Preserve any local environment files and update custom shell aliases or service paths.
-
-After migrating the paths and disabling the old service, use the new updater from the remote branch if your local updater still references the old layout:
-
-```bash
-cd ~/VinylPi64
-git fetch origin --prune
-git show origin/master:scripts/update.sh > scripts/.migration-update.sh
-bash scripts/.migration-update.sh
-```
-
-After a successful update, remove the temporary script and install the new service:
-
-```bash
-rm scripts/.migration-update.sh
-bash scripts/install-service.sh
-sudo systemctl status vinylpi64.service --no-pager
-curl --fail http://127.0.0.1:8080/api/health
-```
-
-Verify that your existing settings, statistics and hardware still work before removing the previous installation or backups.
-
-### Previous Python installations
-
-The Python implementation is preserved on the [`legacy-python` branch](https://github.com/simontrost/VinylPi64/tree/legacy-python). Do not pull the Rust `master` into an existing Python checkout.
-
-Migration of legacy Python data must be performed explicitly using `migration-sources` and `migrate --source ...`. Always back up the original data first. The migration command requires a new destination; do not initialize or overwrite the intended Rust data directory before migrating, and do not merge multiple Python profiles without reviewing their contents.
-
-Keep the original Python installation separate until migration and hardware validation are complete.
+If your only copy of the data predates the current `data/global` layout, use the earlier release to complete its one-time import before updating. The current application does not import historical installations automatically. It refuses to initialize an empty default data directory when older data is detected.
 
 ## Building from source
 
@@ -336,14 +287,6 @@ mode: restart
 
 Additional local API endpoints can be used for Pixoo power, music mode, and remote GIF playback.
 
-## Recognition notes
-
-Vinyl recognition uses recorded audio samples. Adaptive sampling can automatically use longer recordings after failed attempts and return to the base duration after a successful recognition.
-
-With **Wake on Audio** enabled, the Off state keeps only a lightweight RMS level monitor active. Vinyl recognition starts when the configured wake threshold is reached and can return to standby after sustained low input. Pickup usage is measured from the same audio data, so it does not require a second audio stream.
-
-Recognition quality depends on the audio level, selected passage, background noise, and Shazam's result. Quiet intros, live versions, heavy surface noise, or very short samples can reduce accuracy.
-
 ## Troubleshooting
 
 ### Audio device not found
@@ -385,7 +328,7 @@ cd ~/VinylPi64
 bash scripts/update.sh
 ```
 
-The updater retains the previous executable and a pre-update data archive in `data/rust-update-backups/`. If a database schema has changed, restore a backup only after inspecting its contents and stopping the service.
+The updater keeps a temporary copy of the previous executable during installation. It attempts to restore that executable and the source checkout if the health check fails. Database restoration is a separate operation; stop the service before restoring an independently created backup.
 
 ## License
 

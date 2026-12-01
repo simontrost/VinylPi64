@@ -1,46 +1,22 @@
-__pycache__/
-target/
-.build-tools/
-dist/
-data/global/
-data/migration-backups/
-*.py[cod]
+# Build outputs and local development tools
+/target/
+/dist/
+/.build-tools/
+*.log
 
-frame.png
-sample.wav
-
-data/stats.json
-data/status.json
-data/vinylpi.db
-data/vinylpi.db-wal
-data/vinylpi.db-shm
-data/logs.db
-data/logs.db-wal
-data/logs.db-shm
-
+# Runtime state and private credentials
+/data/
 .env
 vinylpi.env
 
-# Per-profile runtime data
-data/profiles.json
-data/profiles/
+# Local debug files and temporary updater scripts
+/frame.png
+/sample.wav
+/scripts/.update-*
 
-data/.session_secret
-
-# Locally cached Pixoo community GIF list (device-specific)
-data/pixoo_liked_gifs.json
-
-# Generated on-device Pixoo animations
-data/pixoo_animations/
-
-# Rust branch: local tooling, temporary smoke tests and logs
-.venv/
-venv/
-.rust-smoke-data/
-rust-*.log
-.pytest_cache/
-# Runtime state and private credentials never belong in Git
-/data/
-
-# development under windwows
-*.ps1
+# OS/editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+/set-version.ps1

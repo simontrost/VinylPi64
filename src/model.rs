@@ -48,9 +48,8 @@ pub fn normalize(s: &str) -> String {
 /// titles containing meaningful numbers remain distinct. Keep the original
 /// spelling for display and history; use this only for album identification.
 pub fn canonical_album_name(album: &str) -> String {
-    static TRAILING_EDITION: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)\s*(?:[-–—]\s*)?[\(\[]([^\)\]]+)[\)\]]\s*$").unwrap()
-    });
+    static TRAILING_EDITION: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)\s*(?:[-–—]\s*)?[\(\[]([^\)\]]+)[\)\]]\s*$").unwrap());
     static EDITION_WORD: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)\b(?:remaster(?:ed)?|anniversary|deluxe|expanded|reissue|special edition|collector'?s? edition|bonus tracks?|explicit)\b").unwrap()
     });
@@ -143,16 +142,34 @@ mod tests {
         assert_eq!(normalize("  BÖRK  "), "börk");
     }
     #[test]
-    fn album_editions_share_identity_without_conflating_other_records() {
+    fn album_identity_variants() {
         assert_eq!(canonical_album_name("Meddle (2016 Remaster)"), "Meddle");
         assert_eq!(canonical_album_name("Dirt (Remastered)"), "Dirt");
-        assert_eq!(canonical_album_name("Wiped Out! (10th Anniversary Edition)"), "Wiped Out!");
+        assert_eq!(
+            canonical_album_name("Wiped Out! (10th Anniversary Edition)"),
+            "Wiped Out!"
+        );
         assert_eq!(canonical_album_name("Album (Deluxe) [Explicit]"), "Album");
         assert!(album_identity("Artist", "  ").is_empty());
-        assert_eq!(canonical_album_name("Live (At Wembley)"), "Live (At Wembley)");
-        assert_eq!(canonical_album_name("Wish You Were Here 50"), "Wish You Were Here 50");
-        assert_eq!(album_identity("Pink Floyd", "Meddle"), album_identity("pink floyd", "Meddle (2016 Remaster)"));
-        assert_ne!(album_identity("Singer A", "Greatest Hits"), album_identity("Singer B", "Greatest Hits (Remastered)"));
-        assert_ne!(album_identity("Pink Floyd", "Wish You Were Here"), album_identity("Pink Floyd", "Wish You Were Here 50"));
+        assert_eq!(
+            canonical_album_name("Live (At Wembley)"),
+            "Live (At Wembley)"
+        );
+        assert_eq!(
+            canonical_album_name("Wish You Were Here 50"),
+            "Wish You Were Here 50"
+        );
+        assert_eq!(
+            album_identity("Pink Floyd", "Meddle"),
+            album_identity("pink floyd", "Meddle (2016 Remaster)")
+        );
+        assert_ne!(
+            album_identity("Singer A", "Greatest Hits"),
+            album_identity("Singer B", "Greatest Hits (Remastered)")
+        );
+        assert_ne!(
+            album_identity("Pink Floyd", "Wish You Were Here"),
+            album_identity("Pink Floyd", "Wish You Were Here 50")
+        );
     }
 }

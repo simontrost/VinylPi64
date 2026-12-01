@@ -18,14 +18,6 @@ command -v git >/dev/null && command -v curl >/dev/null && command -v sha256sum 
 [[ -z "$(git status --porcelain --untracked-files=no)" ]] || fail 'Tracked files are modified. Commit or stash them first'
 [[ "$(git remote get-url origin)" =~ (^git@github\.com:|^https://github\.com/|^ssh://git@github\.com/)simontrost/VinylPi64(\.git)?$ ]] || fail 'The origin remote must point to simontrost/VinylPi64'
 
-# Do not update an installation that still uses the previous deployment layout.
-if systemctl is-active --quiet vinylpi64-rust.service; then
-  fail 'The old vinylpi64-rust.service is still running. Migrate the service before using this updater.'
-fi
-if [[ -d "$ROOT/.rust-smoke-data" && ! -d "$DATA_DIR" ]]; then
-  fail 'Existing Rust data found in .rust-smoke-data. Migrate it to the configured data directory before updating.'
-fi
-
 before="$(git rev-parse HEAD)"
 
 if [[ "${1:-}" != "--apply" ]]; then
@@ -133,7 +125,7 @@ if systemctl cat "$SERVICE" >/dev/null 2>&1; then
   fi
 fi
 if ! $was_running && pgrep -u "$(id -u)" -x vinylpi64 >/dev/null; then
-  fail 'A manually started Rust process is still running. Stop it with Ctrl+C first.'
+  fail 'A manually started VinylPi64 process is still running. Stop it with Ctrl+C first.'
 fi
 
 if [[ "${VINYLPI_WEB_UPDATE:-}" == 1 ]]; then
@@ -142,7 +134,7 @@ if [[ "${VINYLPI_WEB_UPDATE:-}" == 1 ]]; then
     && sudo -n -l /usr/bin/systemctl start "$SERVICE" >/dev/null \
     || fail 'Web updater service permissions are missing; rerun install-web-updater.sh'
 elif $was_running; then
-  sudo -v || fail 'sudo access is required to restart the Rust service'
+  sudo -v || fail 'sudo access is required to restart the VinylPi64 service'
 fi
 
 # Source and binary must have the same commit.
@@ -178,7 +170,7 @@ if $was_running; then
   $healthy || fail 'Updated service did not pass health check; see journalctl -u vinylpi64.service'
   echo "Updated and verified $SERVICE."
 else
-  echo 'Binary updated. No running Rust systemd service detected.'
+  echo 'Binary updated. No running VinylPi64 systemd service detected.'
   if $installed_service; then
     echo "Start when ready: sudo systemctl start $SERVICE"
   else

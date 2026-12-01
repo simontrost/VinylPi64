@@ -3,11 +3,10 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use vinylpi64::{
     api::{App, router},
-    migration,
     model::Mode,
 };
 #[derive(Parser)]
-#[command(version, about = "VinylPi64 native Rust server")]
+#[command(version, about = "VinylPi64 server")]
 struct Args {
     #[arg(long, default_value = ".", global = true)]
     root: PathBuf,
@@ -22,13 +21,6 @@ struct Args {
 }
 #[derive(Subcommand)]
 enum Command {
-    /// List legacy data sources without changing any files.
-    MigrationSources,
-    /// Back up and import exactly one data source into a new global directory.
-    Migrate {
-        #[arg(long)]
-        source: String,
-    },
     /// Validate the selected global config and compatible database.
     Check,
     /// Recognize a PCM WAV file through the native fingerprinting pipeline.
@@ -60,19 +52,10 @@ async fn run(args: Args) -> Result<()> {
         .root
         .canonicalize()
         .context("Project root does not exist")?;
-    let data = args.data_dir.unwrap_or_else(|| root.join("data/global"));
-    if let Some(Command::MigrationSources) = args.command {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&migration::candidates(&root)?)?
-        );
-        return Ok(());
-    }
-    if let Some(Command::Migrate { source }) = args.command {
-        let backup = migration::migrate(&root, &source, &data)?;
-        println!("Migrated {source}; backup: {}", backup.display());
-        return Ok(());
-    }
+    let data = match args.data_dir {
+        Some(path) => std::path::absolute(path)?,
+        None => root.join("data/global"),
+    };
     if let Some(Command::RecognizeFile {
         path,
         fingerprint_only,
@@ -112,15 +95,7 @@ async fn run(args: Args) -> Result<()> {
         }
         return Ok(());
     }
-    if !data.exists() {
-        let choices = migration::candidates(&root)?;
-        ensure!(
-            choices.is_empty(),
-            "Existing data detected. Run migration-sources, then migrate --source <selection>. Use --data-dir with an existing empty directory only to intentionally start fresh. Sources: {}",
-            choices.join(", ")
-        );
-        std::fs::create_dir_all(&data)?;
-    }
+    prepare_data_dir(&root, &data)?;
     let lock = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -151,6 +126,7 @@ async fn run(args: Args) -> Result<()> {
         }
         #[cfg(not(unix))]
         tokio::select! {_ = tokio::signal::ctrl_c()=>{},_ = cancel.cancelled()=>{}}
+        cancel.cancel();
     };
     let result = axum::serve(listener, router(app.clone()))
         .with_graceful_shutdown(signal)
@@ -159,4 +135,47 @@ async fn run(args: Args) -> Result<()> {
     app.shutdown().await?;
     result?;
     Ok(())
+}
+
+/// Never silently start an empty default database when older data is present.
+fn prepare_data_dir(root: &std::path::Path, data: &std::path::Path) -> Result<()> {
+    let default = root.join("data/global");
+    let is_default = data == default
+        || data
+            .canonicalize()
+            .ok()
+            .zip(default.canonicalize().ok())
+            .is_some_and(|(a, b)| a == b);
+    let has_current = data.join("vinylpi.db").is_file() && data.join("config.json").is_file();
+    if is_default && !has_current {
+        let parent = root.join("data");
+        ensure!(
+            !["config.json", "vinylpi.db", "stats.json", "profiles"]
+                .iter()
+                .any(|name| parent.join(name).exists()),
+            "Existing data detected outside data/global. Import it using the previous release before starting VinylPi64; no files have been changed."
+        );
+    }
+    std::fs::create_dir_all(data)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn protects_existing_data() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data/global");
+        std::fs::create_dir_all(root.path().join("data/profiles/default")).unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        assert!(prepare_data_dir(root.path(), &data).is_err());
+        assert!(!data.join("vinylpi.db").exists());
+        std::fs::write(data.join("config.json"), "{}").unwrap();
+        assert!(prepare_data_dir(root.path(), &data).is_err());
+        std::fs::write(data.join("vinylpi.db"), "existing").unwrap();
+        assert!(prepare_data_dir(root.path(), &data).is_ok());
+        assert!(root.path().join("data/profiles/default").exists());
+    }
 }

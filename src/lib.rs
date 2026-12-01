@@ -1,22 +1,16 @@
 pub mod api;
 pub mod audio;
-mod audio_service;
-mod audio_analysis;
-mod prediction;
 pub mod config;
-mod config_types;
 pub mod db;
-pub mod discogs;
 pub mod display;
 pub mod engine;
-pub mod legacy;
-pub mod metadata;
-pub mod migration;
+pub mod integrations;
 pub mod model;
-pub mod net;
-pub mod pickup;
-pub mod spotify;
+mod prediction;
 pub mod share;
 pub mod stats_search;
 pub mod uploads;
 mod web_update;
+
+pub use audio::pickup;
+pub use integrations::{discogs, metadata, net, spotify};

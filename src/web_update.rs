@@ -13,7 +13,9 @@ const PATH_UNIT: &str = "vinylpi64-update.path";
 
 fn hex(value: &str, len: usize) -> bool {
     value.len() == len
-        && value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 fn read_optional(path: &Path) -> Result<Option<String>> {
@@ -25,7 +27,10 @@ fn read_optional(path: &Path) -> Result<Option<String>> {
 }
 
 pub(crate) fn authorized(data: &Path, headers: &HeaderMap) -> bool {
-    let Some(token) = headers.get("x-vinylpi-update-token").and_then(|v| v.to_str().ok()) else {
+    let Some(token) = headers
+        .get("x-vinylpi-update-token")
+        .and_then(|v| v.to_str().ok())
+    else {
         return false;
     };
     let Ok(Some(expected)) = read_optional(&data.join(DIR).join("token")) else {
@@ -86,7 +91,10 @@ async fn installed_commit(root: &Path) -> Result<String> {
     // Local development builds do not have a CI identity.
     let output = command_output(root, "git", &["rev-parse", "HEAD"]).await?;
     let commit = String::from_utf8(output.stdout)?.trim().to_owned();
-    ensure!(output.status.success() && hex(&commit, 40), "Cannot determine installed commit");
+    ensure!(
+        output.status.success() && hex(&commit, 40),
+        "Cannot determine installed commit"
+    );
     Ok(commit)
 }
 
@@ -105,15 +113,20 @@ fn release_version(release: &Value, commit: &str) -> Option<String> {
     let tag = release["tag_name"].as_str()?;
     let version = tag.strip_prefix('v')?;
     let parts: Vec<_> = version.split('.').collect();
-    if parts.len() != 3 || parts.iter().any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit())) {
+    if parts.len() != 3
+        || parts
+            .iter()
+            .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
+    {
         return None;
     }
     let archive = format!("vinylpi64-aarch64-{commit}.tar.gz");
     let ready = release["draft"] == false
         && release["prerelease"] == false
-        && release["assets"].as_array()?.iter().any(|asset| {
-            asset["name"] == archive && asset["state"] == "uploaded"
-        });
+        && release["assets"]
+            .as_array()?
+            .iter()
+            .any(|asset| asset["name"] == archive && asset["state"] == "uploaded");
     ready.then(|| version.to_owned())
 }
 
@@ -129,14 +142,26 @@ pub(crate) async fn status(app: &App) -> Result<Value> {
         return Ok(result);
     }
     let client = &app.metadata.client;
-    let head = net::json(client.get(format!("{GITHUB}/git/ref/heads/master")).timeout(Duration::from_secs(8))).await?;
-    let commit = head["object"]["sha"].as_str().filter(|v| hex(v, 40)).context("Invalid GitHub commit identity")?;
+    let head = net::json(
+        client
+            .get(format!("{GITHUB}/git/ref/heads/master"))
+            .timeout(Duration::from_secs(8)),
+    )
+    .await?;
+    let commit = head["object"]["sha"]
+        .as_str()
+        .filter(|v| hex(v, 40))
+        .context("Invalid GitHub commit identity")?;
     result["target_commit"] = json!(commit);
     if commit == installed {
         result["state"] = json!("up_to_date");
         return Ok(result);
     }
-    let response = client.get(format!("{GITHUB}/releases/latest")).timeout(Duration::from_secs(8)).send().await?;
+    let response = client
+        .get(format!("{GITHUB}/releases/latest"))
+        .timeout(Duration::from_secs(8))
+        .send()
+        .await?;
     let version = if response.status() == reqwest::StatusCode::NOT_FOUND {
         None
     } else {
@@ -159,15 +184,22 @@ fn enqueue(data: &Path, commit: &str) -> Result<Value> {
     // Publish a complete request atomically and never replace an active request.
     let mut file = tempfile::NamedTempFile::new_in(&dir)?;
     writeln!(file, "{id}\n{commit}")?;
-    file.persist_noclobber(dir.join("request")).context("An update is already queued or running")?;
+    file.persist_noclobber(dir.join("request"))
+        .context("An update is already queued or running")?;
     Ok(json!({"ok":true,"state":"queued","id":id,"commit":commit,"busy":true}))
 }
 
 pub(crate) async fn install(app: &App, commit: &str) -> Result<Value> {
     ensure!(hex(commit, 40), "Invalid target commit");
-    ensure!(web_enabled(app).await, "Web updater is not enabled. Run scripts/install-web-updater.sh on the Pi.");
+    ensure!(
+        web_enabled(app).await,
+        "Web updater is not enabled. Run scripts/install-web-updater.sh on the Pi."
+    );
     let current = status(app).await?;
-    ensure!(current["state"] == "available" && current["target_commit"] == commit, "Update is no longer available. Check again.");
+    ensure!(
+        current["state"] == "available" && current["target_commit"] == commit,
+        "Update is no longer available. Check again."
+    );
     enqueue(&app.data, commit)
 }
 

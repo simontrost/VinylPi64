@@ -9,7 +9,11 @@
 {% endblock %}
 
 {% block page_scripts %}
-    <script src="{{ url_for('static', filename='js/pages/dashboard.js') }}?v=20261130-prediction" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/dashboard/discogs.js') }}?v=20261201" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/dashboard/status.js') }}?v=20261201" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/dashboard/lyrics.js') }}?v=20261201" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/dashboard/track_info.js') }}?v=20261201" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/dashboard.js') }}?v=20261201-modules" defer></script>
     <script src="{{ url_for('static', filename='js/pages/spotify_dashboard.js') }}?v=20261028-source3" defer></script>
     <script src="{{ url_for('static', filename='js/pages/random_record.js') }}?v=20261008b" defer></script>
 {% endblock %}

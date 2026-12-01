@@ -1,0 +1,576 @@
+mod confirmation;
+mod observation;
+mod playback;
+mod recognition;
+mod standby;
+#[cfg(test)]
+mod tests;
+use confirmation::Confirmation;
+use playback::PlaybackResume;
+use standby::Wake;
+
+use crate::{
+    audio,
+    audio::analysis::AudioState,
+    audio::service::AudioService,
+    config::ConfigStore,
+    db::Db,
+    discogs::Discogs,
+    display::{Content, Display},
+    metadata::Metadata,
+    model::{Mode, Track},
+    prediction::{Anchor, DurationResolver, Prediction, fill_cached},
+    spotify::Spotify,
+};
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio_util::sync::CancellationToken;
+
+// The third field is the real start time of the captured audio, not the
+// time at which Shazam responds.
+type Observation = (Option<Track>, Option<f64>, Option<Instant>);
+enum EngineEvent {
+    Stop,
+    Command(Option<ModeCommand>),
+    ConfigChanged,
+    CalibrationChanged,
+    Runout(bool),
+    PowerOff,
+    Observation(Box<Result<Observation>>),
+}
+pub struct ModeCommand {
+    mode: Mode,
+    reply: oneshot::Sender<Result<()>>,
+}
+pub struct Engine {
+    commands: mpsc::Sender<ModeCommand>,
+    pub status: watch::Sender<Value>,
+    pub mode: watch::Sender<Mode>,
+    pub(crate) audio_service: Arc<AudioService>,
+}
+pub struct Services {
+    pub config: Arc<ConfigStore>,
+    pub db: Db,
+    pub display: Arc<Display>,
+    pub spotify: Arc<Spotify>,
+    pub discogs: Arc<Discogs>,
+    pub metadata: Arc<Metadata>,
+    pub client: reqwest::Client,
+}
+impl Engine {
+    pub fn new() -> (Arc<Self>, mpsc::Receiver<ModeCommand>) {
+        let (tx, rx) = mpsc::channel(16);
+        let (status, _) = watch::channel(
+            json!({"source":"off","artist":"","title":"Recognition off","updated_at":chrono::Utc::now().timestamp_millis(),"bg_color":[0,0,0]}),
+        );
+        let (mode, _) = watch::channel(Mode::Off);
+        (
+            Arc::new(Self {
+                commands: tx,
+                status,
+                mode,
+                audio_service: AudioService::new(),
+            }),
+            rx,
+        )
+    }
+    pub fn get_mode(&self) -> Mode {
+        *self.mode.borrow()
+    }
+    pub async fn set_mode(&self, mode: Mode) -> Result<()> {
+        ensure!(
+            mode == Mode::Off || self.audio_service.calibration.borrow().is_none(),
+            "Finish audio calibration before starting recognition"
+        );
+        let (tx, rx) = oneshot::channel();
+        self.commands
+            .send(ModeCommand { mode, reply: tx })
+            .await
+            .context("Recognition engine stopped")?;
+        rx.await.context("Recognition engine stopped")?
+    }
+    fn waiting(&self, mode: Mode, last: Option<Value>) {
+        if let Some(mut status) = last.filter(|s| {
+            s["artist"].as_str().is_some_and(|v| !v.is_empty())
+                && s["title"].as_str().is_some_and(|v| !v.is_empty())
+        }) {
+            status["source"] = json!(mode);
+            status["is_playing"] = json!(false);
+            status["restored"] = json!(true);
+            if let Some(v) = status.as_object_mut() {
+                for key in [
+                    "error",
+                    "side_flip_prompt_active",
+                    "side_flip_from_side",
+                    "side_flip_to_side",
+                    "side_flip_next_title",
+                    "side_flip_next_position",
+                    "runout_detected",
+                    "recognition_source",
+                ] {
+                    v.remove(key);
+                }
+            }
+            self.status.send_replace(status);
+        } else {
+            self.status.send_replace(json!({"source":mode,"artist":"","title":match mode{Mode::Off=>"Recognition off",Mode::Vinyl=>"Waiting for vinyl…",Mode::Spotify=>"Waiting for Spotify…"},"is_playing":false,"updated_at":chrono::Utc::now().timestamp_millis(),"bg_color":[0,0,0]}));
+        }
+    }
+    async fn change(&self, mode: Mode, s: &Services) -> Result<()> {
+        if mode == self.get_mode() {
+            return Ok(());
+        };
+        if mode == Mode::Spotify {
+            ensure!(
+                s.spotify.status()?["connected"] == true,
+                "Connect Spotify in Settings first"
+            );
+            // A paused player, expired access token or temporary Spotify API
+            // outage must not prevent choosing the source or showing its last
+            // cached song. The polling loop handles network failures/retries.
+        }
+        if mode == Mode::Vinyl {
+            audio::devices()?;
+        }
+        let cfg = s.config.get();
+        let old = self.get_mode();
+        let remembered = s.db.last_status(mode)?;
+        self.mode.send_replace(mode);
+        self.waiting(mode, remembered.clone());
+        // The dashboard may show the last recognized track while waiting.
+        // On the physical Pixoo, immediately replace any old album art or
+        // standby GIF with the normal fallback image when Vinyl or Spotify
+        // starts. Do not wait for the recognition-failure threshold.
+        // Fallback(false) is intentionally independent of fallback.enabled:
+        // that setting only governs the later failure-triggered fallback.
+        s.display.show(Content::Fallback(false));
+        if mode != Mode::Off {
+            if cfg.fallback.image_path.is_empty() {
+                s.db.log("WARNING", "Pixoo startup fallback image is not configured");
+            } else {
+                s.db.log(
+                    "INFO",
+                    &format!("Pixoo startup fallback queued for {}", mode.as_str()),
+                );
+            }
+        }
+        if mode == Mode::Off && old != Mode::Off {
+            match cfg.pixoo_automations.off_action.as_str() {
+                "brightness_off" => {
+                    s.display.show(Content::Hold);
+                    if let Err(e) = s
+                        .display
+                        .pixoo
+                        .command(json!({"Command":"Channel/SetBrightness","Brightness":0}))
+                        .await
+                    {
+                        s.db.log("WARNING", &format!("Pixoo off automation: {e}"));
+                    }
+                }
+                "community_gif" if !cfg.pixoo_automations.stop_gif_file_id.is_empty() => {
+                    s.display.show(Content::Hold);
+                    if let Err(e)=s.display.pixoo.command(json!({"Command":"Draw/SendRemote","FileId":cfg.pixoo_automations.stop_gif_file_id})).await{s.db.log("WARNING",&format!("Pixoo stop GIF: {e}"));}
+                }
+                _ => {}
+            }
+        }
+        if mode != Mode::Off
+            && cfg.pixoo_automations.turn_on_on_start
+            && let Err(e) = s
+                .display
+                .pixoo
+                .command(json!({"Command":"Channel/SetBrightness","Brightness":100}))
+                .await
+        {
+            s.db.log("WARNING", &format!("Pixoo start automation: {e}"));
+        }
+        s.db.log("INFO", &format!("Source changed to {}", mode.as_str()));
+        Ok(())
+    }
+    pub async fn run(
+        self: Arc<Self>,
+        mut commands: mpsc::Receiver<ModeCommand>,
+        s: Services,
+        cancel: CancellationToken,
+    ) {
+        let mut confirmation = Confirmation::default();
+        let mut resume: Option<PlaybackResume> = None;
+        let mut last: Option<Track> = None;
+        let mut failures = 0usize;
+        let mut first_failed_capture: Option<Instant> = None;
+        let mut duration_resolver = DurationResolver::default();
+        let mut wake = Wake {
+            armed: true,
+            ..Default::default()
+        };
+        let mut manual = false;
+        let audio_service = self.audio_service.clone();
+        let mut analysis_rx = audio_service.analysis.subscribe();
+        let mut calibration_rx = audio_service.calibration.subscribe();
+        let mut anchor: Option<Anchor> = None;
+        let mut predicted: Option<Prediction> = None;
+        // When multi-track mode advances, keep the recent guess available for
+        // a real match that arrives late (e.g. a slightly inaccurate duration).
+        let mut recent_predictions: Vec<Prediction> = Vec::new();
+        let mut runout_shown = false;
+        let audio_cancel = cancel.child_token();
+        let _audio_guard = audio_cancel.clone().drop_guard();
+        let audio_task = tokio::spawn(audio_service.clone().run(
+            s.config.clone(),
+            s.db.clone(),
+            self.mode.subscribe(),
+            audio_cancel.clone(),
+        ));
+        let mut display_fallback = true;
+        let mut next = tokio::time::Instant::now();
+        let mut spotify_previous: Option<(String, i64, Instant)> = None;
+        let mut unavailable = 0u32;
+        let mut audio_warning_last_logged: Option<Instant> = None;
+        let mut config_rx = s.config.tx.subscribe();
+        loop {
+            let mode = self.get_mode();
+            let cfg = s.config.get();
+            let snapshot = audio_service.snapshot();
+            let calibrating = calibration_rx.borrow_and_update().is_some();
+            let sleep_allowed = mode == Mode::Vinyl
+                && cfg.behavior.vinyl_audio_sleep_enabled
+                && (!manual || !cfg.behavior.vinyl_manual_shutdown_only)
+                && !calibrating;
+            if anchor
+                .as_ref()
+                .is_some_and(|a| !a.same_track(&a.track, snapshot))
+            {
+                anchor = None;
+            }
+            let prediction_now = Instant::now();
+            // Apply background results to the active prediction without restarting
+            // its timeline or animation. A newly discovered length is measured
+            // from the original estimated start, not from the lookup completion.
+            if mode == Mode::Vinyl
+                && cfg.behavior.predictive_recognition_enabled
+                && cfg.discogs.enabled
+                && let Some(p) = predicted
+                    .as_mut()
+                    .filter(|p| p.visible && p.same_session(snapshot))
+            {
+                if p.track.duration_ms.is_none() {
+                    duration_resolver.request(&p.track, &s.discogs, &s.metadata, &s.db);
+                    if fill_cached(&s.db, &mut p.track) {
+                        p.refresh_duration(cfg.behavior.prediction_unknown_max_seconds);
+                        if p.counted_in_stats
+                            && !p.duration_counted
+                            && let Some(duration) = p.track.duration_ms
+                        {
+                            match s.db.seconds(
+                                mode,
+                                Some(&p.track.key(mode)),
+                                duration as f64 / 1000.,
+                                false,
+                            ) {
+                                Ok(()) => p.duration_counted = true,
+                                Err(e) => s.db.log(
+                                    "ERROR",
+                                    &format!("Prediction duration statistics write failed: {e}"),
+                                ),
+                            }
+                        }
+                        let mut v = self.status.borrow().clone();
+                        v["duration_ms"] = json!(p.track.duration_ms);
+                        v["duration_source"] = p.track.extra["duration_source"].clone();
+                        v["duration_approximate"] = p.track.extra["duration_approximate"].clone();
+                        v["prediction_elapsed_ms"] =
+                            json!(p.elapsed(prediction_now).as_millis() as u64);
+                        self.status.send_replace(v);
+                        s.db.log("INFO", &format!("Prediction duration resolved: {} – {} ({:.1}s, {}); elapsed {:.1}s, remaining {:.1}s", p.track.artist, p.track.title, p.track.duration_ms.unwrap_or_default() as f64 / 1000., p.track.extra["duration_source"].as_str().unwrap_or("unknown source"), p.elapsed(prediction_now).as_secs_f64(), p.remaining(prediction_now).as_secs_f64()));
+                    }
+                }
+                // Also apply a changed safety setting while a length is unknown.
+                if p.track.duration_ms.is_none() {
+                    p.refresh_duration(cfg.behavior.prediction_unknown_max_seconds);
+                }
+            }
+            if let Some(a) = anchor.as_mut().filter(|a| a.track.duration_ms.is_none()) {
+                fill_cached(&s.db, &mut a.track);
+            }
+            if let Some(p) = predicted.as_mut()
+                && p.visible
+                && (!cfg.behavior.predictive_recognition_enabled
+                    || !cfg.discogs.enabled
+                    || !(p.valid(snapshot, prediction_now)
+                        || (cfg.behavior.prediction_multiple
+                            && p.awaiting_advance(snapshot, prediction_now))))
+            {
+                let reason = if !cfg.behavior.predictive_recognition_enabled || !cfg.discogs.enabled
+                {
+                    "prediction disabled"
+                } else {
+                    p.end_reason(snapshot, prediction_now)
+                };
+                s.db.log(
+                    "INFO",
+                    &format!(
+                        "Prediction ended: {} – {} ({reason}; elapsed {:.1}s)",
+                        p.track.artist,
+                        p.track.title,
+                        p.elapsed(prediction_now).as_secs_f64()
+                    ),
+                );
+                p.visible = false;
+                let mut v = self.status.borrow().clone();
+                v["is_playing"] = json!(false);
+                v["recognition_source"] = json!("unconfirmed");
+                self.status.send_replace(v);
+                if !(cfg.behavior.runout_enabled && snapshot.state == AudioState::Runout) {
+                    s.display.show(Content::Fallback(false));
+                }
+                display_fallback = true;
+            }
+            if predicted
+                .as_ref()
+                .is_some_and(|p| !p.same_session(snapshot))
+            {
+                predicted = None;
+            }
+            recent_predictions.retain(|p| p.confirmable(snapshot, Instant::now()));
+            if (!cfg.behavior.predictive_recognition_enabled
+                || !cfg.behavior.prediction_multiple
+                || !cfg.discogs.enabled)
+                && let Some(p) = predicted.as_mut()
+            {
+                p.chain_allowed = false;
+            }
+            let seconds = standby::sample_seconds(&cfg, mode, failures);
+            let operation = recognition::Capture {
+                mode,
+                cfg: &cfg,
+                audio: &audio_service,
+                services: &s,
+                last: last.as_ref(),
+                seconds,
+                next,
+                calibrating,
+                cancel: &cancel,
+            }
+            .observe();
+            let event = tokio::select! {
+                biased;
+                _ = cancel.cancelled() => EngineEvent::Stop,
+                command = commands.recv() => EngineEvent::Command(command),
+                _ = config_rx.changed() => EngineEvent::ConfigChanged,
+                _ = calibration_rx.changed() => EngineEvent::CalibrationChanged,
+                result = analysis_rx.wait_for(|x| (sleep_allowed && x.power_off_for(&cfg.behavior))
+                    || (cfg.behavior.runout_enabled && (x.state == AudioState::Runout) != runout_shown)), if mode == Mode::Vinyl && !calibrating && (sleep_allowed || cfg.behavior.runout_enabled) => {
+                    match result {
+                        Ok(state) if sleep_allowed && state.power_off_for(&cfg.behavior) => EngineEvent::PowerOff,
+                        Ok(state) => EngineEvent::Runout(state.state == AudioState::Runout),
+                        Err(_) => EngineEvent::Stop,
+                    }
+                },
+                result = operation => EngineEvent::Observation(Box::new(result)),
+            };
+            match event {
+                EngineEvent::Stop => break,
+                EngineEvent::ConfigChanged => {
+                    wake.above = 0.;
+                    wake.below = 0.;
+                    // Re-evaluate wake enable/device settings immediately.
+                    if !s.config.get().behavior.runout_enabled && runout_shown {
+                        runout_shown = false;
+                        let mut v = self.status.borrow().clone();
+                        v["runout_detected"] = json!(false);
+                        v["side_flip_prompt_active"] = json!(false);
+                        self.status.send_replace(v);
+                        s.display.show(Content::Fallback(false));
+                    }
+                    next = tokio::time::Instant::now();
+                }
+                EngineEvent::CalibrationChanged => {
+                    first_failed_capture = None;
+                    anchor = None;
+                    predicted = None;
+                    recent_predictions.clear();
+                    wake = Wake {
+                        armed: true,
+                        ..Default::default()
+                    };
+                    next = tokio::time::Instant::now();
+                }
+                EngineEvent::PowerOff => {
+                    s.db.log(
+                        "INFO",
+                        "Vinyl auto sleep: turntable power-off level confirmed",
+                    );
+                    if let Err(e) = self.change(Mode::Off, &s).await {
+                        s.db.log("WARNING", &format!("Unable to enter standby: {e}"));
+                        // Avoid an immediate retry loop if the status DB is unavailable.
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                    } else {
+                        wake = Wake {
+                            armed: true,
+                            ..Default::default()
+                        };
+                        confirmation = Confirmation::default();
+                        resume = None;
+                        last = None;
+                        anchor = None;
+                        predicted = None;
+                        recent_predictions.clear();
+                        runout_shown = false;
+                        failures = 0;
+                        first_failed_capture = None;
+                        manual = false;
+                        display_fallback = true;
+                    }
+                    next = tokio::time::Instant::now();
+                }
+                EngineEvent::Runout(active) => {
+                    runout_shown = active;
+                    if active {
+                        let side = last.as_ref().and_then(crate::discogs::side_flip_target);
+                        s.display.show(match &side {
+                            Some(side) => Content::SideFlip(side.clone()),
+                            None => Content::Fallback(true),
+                        });
+                        s.db.log(
+                            "INFO",
+                            "Run-out groove detected; showing turn-record fallback",
+                        );
+                        display_fallback = true;
+                        anchor = None;
+                        predicted = None;
+                        recent_predictions.clear();
+                        failures = 0;
+                        first_failed_capture = None;
+                        confirmation.failure();
+                        let mut v = self.status.borrow().clone();
+                        v["is_playing"] = json!(false);
+                        v["runout_detected"] = json!(true);
+                        v["recognition_source"] = json!("unconfirmed");
+                        v["side_flip_prompt_active"] = json!(side.is_some());
+                        v["side_flip_to_side"] = json!(side);
+                        v["side_flip_from_side"] = last
+                            .as_ref()
+                            .and_then(|t| t.extra.get("discogs_side"))
+                            .cloned()
+                            .unwrap_or(Value::Null);
+                        v["side_flip_next_title"] = last
+                            .as_ref()
+                            .and_then(|t| t.extra.get("discogs_expected_next_title"))
+                            .cloned()
+                            .unwrap_or(Value::Null);
+                        v["side_flip_next_position"] = last
+                            .as_ref()
+                            .and_then(|t| t.extra.get("discogs_expected_next_position"))
+                            .cloned()
+                            .unwrap_or(Value::Null);
+                        v["updated_at"] = json!(chrono::Utc::now().timestamp_millis());
+                        self.status.send_replace(v);
+                    } else {
+                        let mut v = self.status.borrow().clone();
+                        v["runout_detected"] = json!(false);
+                        v["side_flip_prompt_active"] = json!(false);
+                        self.status.send_replace(v);
+                    }
+                    next = tokio::time::Instant::now();
+                }
+                EngineEvent::Command(command) => {
+                    let Some(command) = command else { break };
+                    let changed = command.mode != mode;
+                    let result = self.change(command.mode, &s).await;
+                    if result.is_ok() && changed {
+                        resume = match PlaybackResume::from_db(&s.db, command.mode) {
+                            Ok(guard) => guard,
+                            Err(e) => {
+                                s.db.log(
+                                    "WARNING",
+                                    &format!("Unable to restore playback continuity: {e}"),
+                                );
+                                None
+                            }
+                        };
+                        confirmation = Confirmation::default();
+                        last = None;
+                        anchor = None;
+                        predicted = None;
+                        recent_predictions.clear();
+                        runout_shown = false;
+                        failures = 0;
+                        first_failed_capture = None;
+                        manual = command.mode == Mode::Vinyl;
+                        display_fallback = true;
+                        spotify_previous = None;
+                        unavailable = 0;
+                        audio_warning_last_logged = None;
+                        wake = Wake::default();
+                        next = tokio::time::Instant::now() + Duration::from_millis(50);
+                    }
+                    let _ = command.reply.send(result);
+                }
+                EngineEvent::Observation(result) => {
+                    let state = observation::LoopState {
+                        confirmation,
+                        resume,
+                        last,
+                        failures,
+                        first_failed_capture,
+                        duration_resolver,
+                        wake,
+                        manual,
+                        anchor,
+                        predicted,
+                        recent_predictions,
+                        runout_shown,
+                        display_fallback,
+                        next,
+                        spotify_previous,
+                        unavailable,
+                        audio_warning_last_logged,
+                    };
+                    observation::LoopState {
+                        confirmation,
+                        resume,
+                        last,
+                        failures,
+                        first_failed_capture,
+                        duration_resolver,
+                        wake,
+                        manual,
+                        anchor,
+                        predicted,
+                        recent_predictions,
+                        runout_shown,
+                        display_fallback,
+                        next,
+                        spotify_previous,
+                        unavailable,
+                        audio_warning_last_logged,
+                    } = self
+                        .handle_observation(
+                            state,
+                            observation::ObservationContext {
+                                mode,
+                                cfg: &cfg,
+                                services: &s,
+                                audio: &audio_service,
+                                seconds,
+                                calibrating,
+                            },
+                            *result,
+                        )
+                        .await;
+                }
+            }
+        }
+        audio_cancel.cancel();
+        if let Err(error) = audio_task.await {
+            tracing::warn!(%error, "Audio service stopped unexpectedly");
+        }
+        self.mode.send_replace(Mode::Off);
+        s.db.log("INFO", "Recognition engine stopped");
+    }
+}

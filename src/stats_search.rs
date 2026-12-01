@@ -6,7 +6,7 @@ use crate::{
 };
 use anyhow::{Result, ensure};
 use rusqlite::params;
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
@@ -67,15 +67,23 @@ impl Hit {
     fn matches(&self, term: &str) -> bool {
         normalize(&self.title).contains(term)
             || normalize(&self.artist).contains(term)
-            || self.album_names.iter().any(|album| normalize(album).contains(term))
+            || self
+                .album_names
+                .iter()
+                .any(|album| normalize(album).contains(term))
     }
 
     fn relevance(&self, term: &str) -> u8 {
         let title = normalize(&self.title);
-        if title == term { 0 }
-        else if title.starts_with(term) { 1 }
-        else if normalize(&self.artist).starts_with(term) { 2 }
-        else { 3 }
+        if title == term {
+            0
+        } else if title.starts_with(term) {
+            1
+        } else if normalize(&self.artist).starts_with(term) {
+            2
+        } else {
+            3
+        }
     }
 }
 
@@ -100,10 +108,19 @@ pub fn search(
     offset: usize,
     limit: usize,
 ) -> Result<Value> {
-    ensure!(["vinyl", "spotify", "combined"].contains(&scope), "invalid_scope");
-    ensure!(["all", "song", "artist", "album"].contains(&kind), "invalid_type");
+    ensure!(
+        ["vinyl", "spotify", "combined"].contains(&scope),
+        "invalid_scope"
+    );
+    ensure!(
+        ["all", "song", "artist", "album"].contains(&kind),
+        "invalid_type"
+    );
     ensure!(term.chars().count() <= 120, "search_too_long");
-    ensure!(offset <= 100_000 && (1..=50).contains(&limit), "invalid_pagination");
+    ensure!(
+        offset <= 100_000 && (1..=50).contains(&limit),
+        "invalid_pagination"
+    );
     let term = normalize(term.trim());
     if term.chars().count() < 2 {
         return Ok(json!({"items":[],"total":0,"offset":offset,"limit":limit}));
@@ -154,95 +171,122 @@ pub fn search(
     let mut artists: HashMap<String, Hit> = HashMap::new();
     let mut albums: HashMap<String, Hit> = HashMap::new();
 
-        if scope != "spotify" {
-            // A release exists even when Discogs has no tracklist. Therefore it
-            // can appear as an unplayed album (and its artist can be searched).
-            for r in releases {
-                let (title, artist) = (field(&r, "title"), field(&r, "artist"));
-                let key = album_identity(artist, title);
-                if !key.is_empty() {
-                    let hit = albums.entry(key).or_insert_with(|| Hit::new("album", &canonical_album_name(title), artist));
-                    hit.in_collection = true;
-                    hit.add_album(title);
-                    cover(hit, field(&r, "cover_url"));
-                }
-                if !artist.trim().is_empty() {
-                    artists.entry(normalize(artist))
-                        .or_insert_with(|| Hit::new("artist", artist, ""))
-                        .in_collection = true;
-                }
-            }
-            for r in tracks {
-                let (title, artist, album) = (field(&r, "title"), field(&r, "artist"), field(&r, "album"));
-                let key = format!("{}\n{}", normalize(artist), canonical_title(title));
-                let hit = songs.entry(key).or_insert_with(|| Hit::new("song", title, artist));
+    if scope != "spotify" {
+        // A release exists even when Discogs has no tracklist. Therefore it
+        // can appear as an unplayed album (and its artist can be searched).
+        for r in releases {
+            let (title, artist) = (field(&r, "title"), field(&r, "artist"));
+            let key = album_identity(artist, title);
+            if !key.is_empty() {
+                let hit = albums
+                    .entry(key)
+                    .or_insert_with(|| Hit::new("album", &canonical_album_name(title), artist));
                 hit.in_collection = true;
-                hit.add_album(album);
+                hit.add_album(title);
                 cover(hit, field(&r, "cover_url"));
-                if !artist.trim().is_empty() {
-                    artists.entry(normalize(artist))
-                        .or_insert_with(|| Hit::new("artist", artist, ""))
-                        .in_collection = true;
-                }
+            }
+            if !artist.trim().is_empty() {
+                artists
+                    .entry(normalize(artist))
+                    .or_insert_with(|| Hit::new("artist", artist, ""))
+                    .in_collection = true;
             }
         }
-
-        // Use yearly aggregates, not the lifetime counters in songs: a selected
-        // year must only count plays from that year, including imported history.
-        for r in plays {
-            let (title, artist, album) = (field(&r, "title"), field(&r, "artist"), field(&r, "album"));
-            let count = r["count"].as_i64().unwrap_or(0);
+        for r in tracks {
+            let (title, artist, album) =
+                (field(&r, "title"), field(&r, "artist"), field(&r, "album"));
             let key = format!("{}\n{}", normalize(artist), canonical_title(title));
-            let hit = songs.entry(key).or_insert_with(|| Hit::new("song", title, artist));
-            hit.count += count;
-            if count > 0 {
-                let source = field(&r, "source");
-                let song_key = field(&r, "song_key");
-                if !song_key.is_empty() && !hit.delete_entries.iter().any(|e| e.source == source && e.song_key == song_key) {
-                    hit.delete_entries.push(DeleteEntry { source: source.to_owned(), song_key: song_key.to_owned() });
-                }
-            }
+            let hit = songs
+                .entry(key)
+                .or_insert_with(|| Hit::new("song", title, artist));
+            hit.in_collection = true;
             hit.add_album(album);
             cover(hit, field(&r, "cover_url"));
-            let artist_hit = artists.entry(normalize(artist))
-                .or_insert_with(|| Hit::new("artist", artist, ""));
-            artist_hit.count += count;
+            if !artist.trim().is_empty() {
+                artists
+                    .entry(normalize(artist))
+                    .or_insert_with(|| Hit::new("artist", artist, ""))
+                    .in_collection = true;
+            }
         }
+    }
 
-        for r in album_plays {
-            let (title, artist) = (field(&r, "album"), field(&r, "artist"));
-            let key = album_identity(artist, title);
-            if key.is_empty() { continue; }
-            let hit = albums.entry(key).or_insert_with(|| Hit::new("album", &canonical_album_name(title), artist));
-            hit.count += r["count"].as_i64().unwrap_or(0);
-            hit.add_album(title);
-            cover(hit, field(&r, "cover_url"));
+    // Use yearly aggregates, not the lifetime counters in songs: a selected
+    // year must only count plays from that year, including imported history.
+    for r in plays {
+        let (title, artist, album) = (field(&r, "title"), field(&r, "artist"), field(&r, "album"));
+        let count = r["count"].as_i64().unwrap_or(0);
+        let key = format!("{}\n{}", normalize(artist), canonical_title(title));
+        let hit = songs
+            .entry(key)
+            .or_insert_with(|| Hit::new("song", title, artist));
+        hit.count += count;
+        if count > 0 {
+            let source = field(&r, "source");
+            let song_key = field(&r, "song_key");
+            if !song_key.is_empty()
+                && !hit
+                    .delete_entries
+                    .iter()
+                    .any(|e| e.source == source && e.song_key == song_key)
+            {
+                hit.delete_entries.push(DeleteEntry {
+                    source: source.to_owned(),
+                    song_key: song_key.to_owned(),
+                });
+            }
         }
+        hit.add_album(album);
+        cover(hit, field(&r, "cover_url"));
+        let artist_hit = artists
+            .entry(normalize(artist))
+            .or_insert_with(|| Hit::new("artist", artist, ""));
+        artist_hit.count += count;
+    }
 
-        let mut hits = Vec::new();
-        if kind == "all" || kind == "song" {
-            hits.extend(songs.into_values().filter(|hit| hit.matches(&term)));
+    for r in album_plays {
+        let (title, artist) = (field(&r, "album"), field(&r, "artist"));
+        let key = album_identity(artist, title);
+        if key.is_empty() {
+            continue;
         }
-        if kind == "all" || kind == "artist" {
-            hits.extend(artists.into_values().filter(|hit| hit.matches(&term)));
-        }
-        if kind == "all" || kind == "album" {
-            hits.extend(albums.into_values().filter(|hit| hit.matches(&term)));
-        }
-        hits.sort_by(|a,b| {
-            a.relevance(&term).cmp(&b.relevance(&term))
-                .then_with(|| b.count.cmp(&a.count))
-                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-                .then_with(|| a.kind.cmp(b.kind))
-                .then_with(|| a.artist.to_lowercase().cmp(&b.artist.to_lowercase()))
-                .then_with(|| a.album.to_lowercase().cmp(&b.album.to_lowercase()))
-        });
-        let total = hits.len();
-        let items = hits.into_iter().skip(offset).take(limit).collect::<Vec<_>>();
-        Ok(json!({
-            "items":items,"total":total,"offset":offset,"limit":limit,
-            "album_count_unit":if scope=="vinyl" {"session"} else {"listen"}
-        }))
+        let hit = albums
+            .entry(key)
+            .or_insert_with(|| Hit::new("album", &canonical_album_name(title), artist));
+        hit.count += r["count"].as_i64().unwrap_or(0);
+        hit.add_album(title);
+        cover(hit, field(&r, "cover_url"));
+    }
+
+    let mut hits = Vec::new();
+    if kind == "all" || kind == "song" {
+        hits.extend(songs.into_values().filter(|hit| hit.matches(&term)));
+    }
+    if kind == "all" || kind == "artist" {
+        hits.extend(artists.into_values().filter(|hit| hit.matches(&term)));
+    }
+    if kind == "all" || kind == "album" {
+        hits.extend(albums.into_values().filter(|hit| hit.matches(&term)));
+    }
+    hits.sort_by(|a, b| {
+        a.relevance(&term)
+            .cmp(&b.relevance(&term))
+            .then_with(|| b.count.cmp(&a.count))
+            .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+            .then_with(|| a.kind.cmp(b.kind))
+            .then_with(|| a.artist.to_lowercase().cmp(&b.artist.to_lowercase()))
+            .then_with(|| a.album.to_lowercase().cmp(&b.album.to_lowercase()))
+    });
+    let total = hits.len();
+    let items = hits
+        .into_iter()
+        .skip(offset)
+        .take(limit)
+        .collect::<Vec<_>>();
+    Ok(json!({
+        "items":items,"total":total,"offset":offset,"limit":limit,
+        "album_count_unit":if scope=="vinyl" {"session"} else {"listen"}
+    }))
 }
 
 #[cfg(test)]
@@ -252,7 +296,7 @@ mod tests {
     use chrono::Datelike;
 
     #[test]
-    fn collection_search_merges_play_counts_and_preserves_unplayed_entries() {
+    fn search_collection_counts() {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("collection.sqlite")).unwrap();
         db.with(|c| {
@@ -264,7 +308,12 @@ mod tests {
             }
             Ok(())
         }).unwrap();
-        let played = Track { artist: "The Group".into(), title: "Played Song".into(), album: Some("Blue Album".into()), ..Default::default() };
+        let played = Track {
+            artist: "The Group".into(),
+            title: "Played Song".into(),
+            album: Some("Blue Album".into()),
+            ..Default::default()
+        };
         db.record_play(Mode::Vinyl, &played, true).unwrap();
         db.record_play(Mode::Vinyl, &played, false).unwrap();
 
@@ -278,24 +327,42 @@ mod tests {
         assert_eq!(unheard["items"][0]["in_collection"], true);
 
         // The Discogs-only entries must not leak into Spotify results.
-        assert_eq!(search(&db, "never", "spotify", None, "song", 0, 40).unwrap()["total"], 0);
-        assert_eq!(search(&db, "unheard", "spotify", None, "album", 0, 40).unwrap()["total"], 0);
+        assert_eq!(
+            search(&db, "never", "spotify", None, "song", 0, 40).unwrap()["total"],
+            0
+        );
+        assert_eq!(
+            search(&db, "unheard", "spotify", None, "album", 0, 40).unwrap()["total"],
+            0
+        );
 
         let albums = search(&db, "album", "vinyl", None, "album", 0, 40).unwrap();
         assert_eq!(albums["total"], 2);
         let list = albums["items"].as_array().unwrap();
-        assert_eq!(list.iter().find(|v| v["title"] == "Blue Album").unwrap()["count"], 1);
-        assert_eq!(list.iter().find(|v| v["title"] == "Unheard Album").unwrap()["count"], 0);
+        assert_eq!(
+            list.iter().find(|v| v["title"] == "Blue Album").unwrap()["count"],
+            1
+        );
+        assert_eq!(
+            list.iter().find(|v| v["title"] == "Unheard Album").unwrap()["count"],
+            0
+        );
         let artist = search(&db, "group", "vinyl", None, "artist", 0, 40).unwrap();
         assert_eq!(artist["items"][0]["count"], 2);
         assert_eq!(artist["items"][0]["in_collection"], true);
     }
 
     #[test]
-    fn search_respects_source_year_filter_and_pagination() {
+    fn search_filters() {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("collection.sqlite")).unwrap();
-        let track = Track { artist: "Same Artist".into(), title: "Same Song".into(), album: Some("Same Album".into()), track_id: Some("sp1".into()), ..Default::default() };
+        let track = Track {
+            artist: "Same Artist".into(),
+            title: "Same Song".into(),
+            album: Some("Same Album".into()),
+            track_id: Some("sp1".into()),
+            ..Default::default()
+        };
         db.record_play(Mode::Vinyl, &track, true).unwrap();
         db.record_play(Mode::Spotify, &track, false).unwrap();
         db.record_play(Mode::Spotify, &track, false).unwrap();
@@ -305,9 +372,35 @@ mod tests {
         assert_eq!(vinyl["items"][0]["count"], 1);
         assert_eq!(spotify["items"][0]["count"], 2);
         assert_eq!(combined["items"][0]["count"], 3);
-        assert_eq!(search(&db, "same", "combined", None, "all", 0, 1).unwrap()["items"].as_array().unwrap().len(), 1);
-        assert_eq!(search(&db, "same", "combined", None, "all", 1, 1).unwrap()["items"].as_array().unwrap().len(), 1);
-        assert!(search(&db, "same", "spotify", Some(chrono::Local::now().year() - 1), "song", 0, 40).unwrap()["items"].as_array().unwrap().is_empty());
+        assert_eq!(
+            search(&db, "same", "combined", None, "all", 0, 1).unwrap()["items"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            search(&db, "same", "combined", None, "all", 1, 1).unwrap()["items"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            search(
+                &db,
+                "same",
+                "spotify",
+                Some(chrono::Local::now().year() - 1),
+                "song",
+                0,
+                40
+            )
+            .unwrap()["items"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
         assert!(search(&db, "same", "invalid", None, "all", 0, 10).is_err());
         assert!(search(&db, "same", "vinyl", None, "wrong", 0, 10).is_err());
         assert!(search(&db, "same", "vinyl", None, "all", 0, 200).is_err());

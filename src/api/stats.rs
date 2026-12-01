@@ -1,0 +1,145 @@
+use super::App;
+use super::error::ApiResult;
+use super::error::binary;
+use super::error::ok;
+use super::request::parse_body;
+use anyhow::Context;
+use anyhow::Result;
+use anyhow::ensure;
+use axum::extract::Query;
+use axum::extract::Request;
+use axum::extract::State;
+use serde_json::json;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+#[derive(serde::Deserialize)]
+struct DeleteInput {
+    entries: Vec<crate::stats_search::DeleteEntry>,
+}
+
+fn filter(q: &HashMap<String, String>) -> Result<(String, Option<i32>)> {
+    let scope = q.get("scope").cloned().unwrap_or_else(|| "vinyl".into());
+    ensure!(
+        ["vinyl", "spotify", "combined"].contains(&scope.as_str()),
+        "invalid_scope"
+    );
+    let year = match q.get("year").map(String::as_str) {
+        None | Some("") | Some("all") => None,
+        Some(s) => {
+            ensure!(
+                s.len() == 4 && s.chars().all(|c| c.is_ascii_digit()),
+                "invalid_year"
+            );
+            let y = s.parse()?;
+            ensure!((2000..=2100).contains(&y), "invalid_year");
+            Some(y)
+        }
+    };
+    Ok((scope, year))
+}
+
+pub(super) async fn stats(
+    State(app): State<Arc<App>>,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult {
+    let (scope, year) = filter(&q)?;
+    let db = app.db.clone();
+    let v = tokio::task::spawn_blocking(move || db.stats(&scope, year))
+        .await
+        .map_err(anyhow::Error::from)??;
+    ok(v)
+}
+
+pub(super) async fn stats_search(
+    State(app): State<Arc<App>>,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult {
+    let (scope, year) = filter(&q)?;
+    let term = q.get("q").cloned().unwrap_or_default();
+    let kind = q.get("type").cloned().unwrap_or_else(|| "all".into());
+    let offset = q
+        .get("offset")
+        .map_or(Ok(0), |v| v.parse::<usize>())
+        .context("Invalid offset")?;
+    let limit = q
+        .get("limit")
+        .map_or(Ok(30), |v| v.parse::<usize>())
+        .context("Invalid limit")?;
+    let db = app.db.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        crate::stats_search::search(&db, &term, &scope, year, &kind, offset, limit)
+    })
+    .await
+    .map_err(anyhow::Error::from)??;
+    ok(result)
+}
+
+pub(super) async fn stats_song_delete(State(app): State<Arc<App>>, request: Request) -> ApiResult {
+    let body: DeleteInput = parse_body(request).await?;
+    let entries = body.entries;
+    let db = app.db.clone();
+    let result = tokio::task::spawn_blocking(move || db.delete_song_history(&entries))
+        .await
+        .map_err(anyhow::Error::from)??;
+    ok(result)
+}
+
+pub(super) async fn stats_song_edit(State(app): State<Arc<App>>, request: Request) -> ApiResult {
+    let body: crate::stats_search::ReduceRequest = parse_body(request).await?;
+    let edit = body;
+    let db = app.db.clone();
+    let result = tokio::task::spawn_blocking(move || db.reduce_song_history(&edit))
+        .await
+        .map_err(anyhow::Error::from)??;
+    ok(result)
+}
+
+pub(super) async fn stats_recent(
+    State(app): State<Arc<App>>,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult {
+    let scope = q
+        .get("scope")
+        .map(String::as_str)
+        .unwrap_or("vinyl")
+        .to_owned();
+    let offset = q
+        .get("offset")
+        .map_or(Ok(0), |s| s.parse::<usize>())
+        .context("Invalid offset")?;
+    let limit = q
+        .get("limit")
+        .map_or(Ok(40), |s| s.parse::<usize>())
+        .context("Invalid limit")?;
+    let db = app.db.clone();
+    let result = tokio::task::spawn_blocking(move || db.recent_plays(&scope, offset, limit))
+        .await
+        .map_err(anyhow::Error::from)??;
+    ok(result)
+}
+
+pub(super) async fn stats_years(State(app): State<Arc<App>>) -> ApiResult {
+    use chrono::Datelike;
+    let years=app.db.query("SELECT year FROM yearly_plays UNION SELECT year FROM yearly_albums UNION SELECT year FROM yearly_usage UNION SELECT ? ORDER BY year DESC",[chrono::Local::now().year()])?;
+    ok(json!({"years":years.iter().map(|v|v["year"].clone()).collect::<Vec<_>>()}))
+}
+
+pub(super) async fn stats_events(
+    State(app): State<Arc<App>>,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult {
+    let (scope, year) = filter(&q)?;
+    let events=app.db.query("SELECT source,event_type,occurred_at,artist,title,album FROM playback_events WHERE event_type!='prediction' AND (?='combined' OR source=?) AND (? IS NULL OR CAST(strftime('%Y',occurred_at,'unixepoch','localtime') AS INTEGER)=?) ORDER BY occurred_at DESC LIMIT 200",rusqlite::params![scope,scope,year,year])?;
+    ok(
+        json!({"events":events,"legacy_year":2026,"note":"Pre-migration aggregates were assigned to 2026 without individual timestamps."}),
+    )
+}
+
+pub(super) async fn stats_share_card(
+    State(app): State<Arc<App>>,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult {
+    let (scope, year) = filter(&q)?;
+    binary(crate::share::render(&app, &scope, year).await?, "image/png")
+}

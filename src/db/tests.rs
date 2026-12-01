@@ -1,0 +1,105 @@
+use super::Db;
+use crate::model::{Mode, Track};
+use rusqlite::Connection;
+use serde_json::json;
+
+#[test]
+fn restore_status_from_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("songs.db")).unwrap();
+    db.with(|c| {
+        c.execute("INSERT INTO songs(song_key,artist,title,album,cover_url) VALUES('v','Vinyl Artist','Vinyl Song','Vinyl Album','https://example.com/v.jpg')", [])?;
+        c.execute("INSERT INTO spotify_songs(track_id,artist,title,album,cover_url) VALUES('s','Spotify Artist','Spotify Song','Spotify Album','https://example.com/s.jpg')", [])?;
+        Ok(())
+    }).unwrap();
+    let vinyl = db.last_status(Mode::Vinyl).unwrap().unwrap();
+    assert_eq!(vinyl["album"], "Vinyl Album");
+    assert_eq!(vinyl["cover_url"], "https://example.com/v.jpg");
+    assert_eq!(vinyl["is_playing"], false);
+    let spotify = db.last_status(Mode::Spotify).unwrap().unwrap();
+    assert_eq!(spotify["title"], "Spotify Song");
+    assert_eq!(spotify["is_playing"], false);
+}
+#[test]
+fn source_status_isolation() {
+    let d = tempfile::tempdir().unwrap();
+    let db = Db::open(&d.path().join("db")).unwrap();
+    db.save_status(Mode::Vinyl, &json!({"artist":"Vinyl artist","title":"A"}))
+        .unwrap();
+    db.save_status(
+        Mode::Spotify,
+        &json!({"artist":"Spotify artist","title":"B"}),
+    )
+    .unwrap();
+    drop(db);
+    let db = Db::open(&d.path().join("db")).unwrap();
+    assert_eq!(db.last_status(Mode::Vinyl).unwrap().unwrap()["title"], "A");
+    assert_eq!(
+        db.last_status(Mode::Spotify).unwrap().unwrap()["title"],
+        "B"
+    );
+    assert!(db.last_status(Mode::Off).unwrap().is_none());
+}
+#[test]
+fn seed_historical_totals_once() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("db");
+    let c = Connection::open(&p).unwrap();
+    c.execute_batch(include_str!("../../migrations/001_compatible.sql"))
+        .unwrap();
+    c.execute(
+        "INSERT INTO songs(song_key,artist,title,play_count) VALUES('a','a','a',8)",
+        [],
+    )
+    .unwrap();
+    drop(c);
+    for _ in 0..2 {
+        let db = Db::open(&p).unwrap();
+        assert_eq!(
+            db.stats("vinyl", Some(2026)).unwrap()["top_songs"][0]["count"],
+            8
+        );
+        assert!(
+            db.query("SELECT * FROM playback_events", [])
+                .unwrap()
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn prediction_confirmation_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("predictions.db")).unwrap();
+    let track = Track {
+        artist: "Artist".into(),
+        title: "First prediction".into(),
+        album: Some("Album".into()),
+        ..Default::default()
+    };
+    let event = db.record_prediction(&track, false).unwrap();
+    let recent = db.recent_plays("vinyl", 0, 10).unwrap();
+    assert_eq!(recent["items"][0]["recognition_source"], "predicted");
+    assert_eq!(recent["items"][0]["counted_in_stats"], 0);
+    assert!(db.query("SELECT * FROM songs", []).unwrap().is_empty());
+    assert!(db.confirm_prediction(&track, false, event).unwrap());
+    let recent = db.recent_plays("vinyl", 0, 10).unwrap();
+    assert_eq!(recent["items"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        recent["items"][0]["recognition_source"],
+        "predicted_confirmed"
+    );
+    assert_eq!(recent["items"][0]["counted_in_stats"], 1);
+    let second = Track {
+        title: "Second prediction".into(),
+        ..track
+    };
+    let event = db.record_prediction(&second, true).unwrap();
+    assert!(!db.confirm_prediction(&second, false, event).unwrap());
+    let recent = db.recent_plays("vinyl", 0, 10).unwrap();
+    assert_eq!(recent["items"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        db.query("SELECT SUM(play_count) n FROM songs", []).unwrap()[0]["n"],
+        2
+    );
+}
