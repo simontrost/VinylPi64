@@ -204,7 +204,8 @@ impl Engine {
                         break 'observation;
                     }
                     if let Some(mut t) = track {
-                        if runout_shown || self.status.borrow()["side_flip_prompt_active"] == true {
+                        if runout_shown || self.status.borrow()["side_flip_prompt_active"] == true
+                        {
                             runout_shown = false;
                             last_generation = None;
                             self.clear_side_flip(s);
@@ -214,24 +215,6 @@ impl Engine {
                         } else {
                             cfg.behavior.stats_min_consecutive as usize
                         };
-                        if mode == Mode::Vinyl
-                            && !confirmation.ready_for_display(&t, last.as_ref(), threshold)
-                        {
-                            // A candidate is evidence of music, but not permission to
-                            // overwrite a confirmed track, prediction or restart checkpoint.
-                            confirmation.observe(&t, threshold);
-                            failures = 0;
-                            first_failed_capture = None;
-                            fallback_since = None;
-                            s.db.log(
-                                "DEBUG",
-                                &format!(
-                                    "Candidate: {} – {} ({}/{})",
-                                    t.title, t.artist, confirmation.consecutive, threshold
-                                ),
-                            );
-                            break 'observation;
-                        }
                         last_generation = Some(snapshot.generation);
                         if mode == Mode::Vinyl
                             && cfg.behavior.predictive_recognition_enabled
@@ -307,6 +290,7 @@ impl Engine {
                             }
                             spotify_previous = Some((id.clone(), progress, now));
                         }
+                        // Confirmations gate play history/statistics, not live display updates.
                         // A failed SQLite transaction must not consume a
                         // confirmation or lose a pending album session.
                         let before_confirmation = confirmation.clone();
@@ -441,6 +425,7 @@ impl Engine {
                                 &format!("Unable to persist recognition checkpoint: {e}"),
                             );
                         }
+                        // Publish the first successful match, independently of the play count.
                         self.status.send_replace(v);
                         let returning_from_fallback = display_fallback;
                         if changed || returning_from_fallback {
@@ -492,9 +477,7 @@ impl Engine {
                                 s.display.show(Content::SideFlip(side.to_owned()));
                                 s.db.log(
                                     "INFO",
-                                    &format!(
-                                        "Run-out groove confirmed; turn record to side {side}"
-                                    ),
+                                    &format!("Run-out groove confirmed; turn record to side {side}"),
                                 );
                                 let mut v = self.status.borrow().clone();
                                 v["is_playing"] = json!(false);
