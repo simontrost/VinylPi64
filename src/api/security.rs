@@ -60,7 +60,14 @@ pub(super) async fn security(request: Request, next: Next) -> Response {
             .into_response();
         };
     }
+    let fresh_settings = matches!(request.uri().path(), "/settings.html" | "/api/config");
     let mut response = next.run(request).await;
+    if fresh_settings {
+        response.headers_mut().insert(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("no-store"),
+        );
+    }
     response.headers_mut().insert(
         header::X_CONTENT_TYPE_OPTIONS,
         header::HeaderValue::from_static("nosniff"),

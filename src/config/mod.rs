@@ -304,7 +304,19 @@ impl ConfigStore {
         };
         merge(&mut old, v);
         let cfg = Config::from_value(old)?;
-        atomic_write(&self.path, &serde_json::to_vec_pretty(&cfg)?)?;
+        let serialized = serde_json::to_vec_pretty(&cfg)?;
+        // Keep the previous on-disk configuration, including legacy fields,
+        // before any successful change (also an explicit reset). Opening or
+        // validating a configuration never writes to the original file.
+        if self.path.exists() {
+            let previous = fs::read(&self.path)?;
+            if previous != serialized {
+                atomic_write(&self.path.with_extension("json.bak"), &previous)?;
+                atomic_write(&self.path, &serialized)?;
+            }
+        } else {
+            atomic_write(&self.path, &serialized)?;
+        }
         self.tx.send_replace(cfg.clone());
         Ok(cfg)
     }
@@ -334,6 +346,63 @@ mod tests {
         assert_eq!(cfg.fallback.after_seconds, 22.);
         assert!(Config::from_value(json!({"fallback":{"after_seconds":0}})).is_err());
         assert!(Config::from_value(json!({"fallback":{"after_seconds":601}})).is_err());
+    }
+
+    #[test]
+    fn opening_legacy_config_preserves_existing_settings_and_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let mut legacy = serde_json::to_value(Config::default()).unwrap();
+        legacy["fallback"]
+            .as_object_mut()
+            .unwrap()
+            .remove("after_seconds");
+        merge(
+            &mut legacy,
+            json!({
+                "fallback": {"allowed_failures": 5, "enabled": false, "side_flip_enabled": true},
+                "audio": {"sample_seconds": 7, "recognition_mode": "progressive"},
+                "behavior": {"runout_enabled": true, "runout_min_dbfs": -65,
+                    "runout_max_dbfs": -42, "runout_confirm_seconds": 23,
+                    "stats_min_consecutive": 4},
+                "image": {"uppercase": false},
+                "discogs": {"enabled": true}
+            }),
+        );
+        let bytes = serde_json::to_vec_pretty(&legacy).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let store = ConfigStore::open(path.clone()).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert!(!path.with_extension("json.bak").exists());
+        let mut expected = Config::from_value(legacy.clone()).unwrap();
+        assert_eq!(expected.behavior.runout_min_dbfs, -65.);
+        assert_eq!(expected.behavior.runout_confirm_seconds, 23.);
+        assert_eq!(expected.behavior.stats_min_consecutive, 4.);
+        assert!(!expected.fallback.enabled);
+        assert_eq!(expected.fallback.after_seconds, 15.);
+        assert_eq!(
+            serde_json::to_value(store.get()).unwrap(),
+            serde_json::to_value(&expected).unwrap()
+        );
+        expected.fallback.after_seconds = 22.;
+        store
+            .update(json!({"fallback":{"after_seconds":22}}), false)
+            .unwrap();
+        assert_eq!(fs::read(path.with_extension("json.bak")).unwrap(), bytes);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(),
+            serde_json::to_value(&expected).unwrap()
+        );
+        let saved = fs::read(&path).unwrap();
+        assert!(
+            store
+                .update(json!({"fallback":{"after_seconds":0}}), false)
+                .is_err()
+        );
+        assert_eq!(fs::read(&path).unwrap(), saved);
+        assert_eq!(fs::read(path.with_extension("json.bak")).unwrap(), bytes);
+        store.update(json!({}), true).unwrap();
+        assert_eq!(fs::read(path.with_extension("json.bak")).unwrap(), saved);
     }
 
     #[test]

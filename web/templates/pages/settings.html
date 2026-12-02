@@ -3,23 +3,23 @@
 {% block title %}VinylPi Settings{% endblock %}
 
 {% block page_styles %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/settings.css') }}?v=20261201-progressive">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/audio_devices.css') }}?v=20261028-audio-simple">
+    <link rel="stylesheet" href="{{ settings_asset('css/pages/settings.css') }}">
+    <link rel="stylesheet" href="{{ settings_asset('css/pages/audio_devices.css') }}">
 {% endblock %}
 
 {% block page_scripts %}
-    <script src="{{ url_for('static', filename='js/pages/settings/core.js') }}?v=20261201-progressive" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/settings/devices.js') }}?v=20261201" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/settings/display.js') }}?v=20261201" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/settings/discogs.js') }}?v=20261201" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/settings/gallery.js') }}?v=20261201" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/settings/automation.js') }}?v=20261201" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/settings/config.js') }}?v=20261201-progressive" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/settings/navigation.js') }}?v=20261201" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/settings.js') }}?v=20261201-progressive" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/settings_help.js') }}?v=20261201" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/audio_calibration.js') }}?v=20261130-power-prediction" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/spotify_settings.js') }}?v=20261028-alsa3" defer></script>
+    <script src="{{ settings_asset('js/pages/settings/core.js') }}" defer></script>
+    <script src="{{ settings_asset('js/pages/settings/devices.js') }}" defer></script>
+    <script src="{{ settings_asset('js/pages/settings/display.js') }}" defer></script>
+    <script src="{{ settings_asset('js/pages/settings/discogs.js') }}" defer></script>
+    <script src="{{ settings_asset('js/pages/settings/gallery.js') }}" defer></script>
+    <script src="{{ settings_asset('js/pages/settings/automation.js') }}" defer></script>
+    <script src="{{ settings_asset('js/pages/settings/config.js') }}" defer></script>
+    <script src="{{ settings_asset('js/pages/settings/navigation.js') }}" defer></script>
+    <script src="{{ settings_asset('js/pages/settings.js') }}" defer></script>
+    <script src="{{ settings_asset('js/pages/settings_help.js') }}" defer></script>
+    <script src="{{ settings_asset('js/pages/audio_calibration.js') }}" defer></script>
+    <script src="{{ settings_asset('js/pages/spotify_settings.js') }}" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -471,7 +471,7 @@
 
                         <div class="form-group" data-setting-row="fallback-shared-details">
                             <div class="group-title">Activation</div>
-                            <div class="form-row"><div class="setting-field-label"><label for="fallbackAfterSeconds">Show after (seconds)</label> <button type="button" class="setting-help" aria-label="Help: Show after (seconds)" data-setting-help="Time without a successful recognition before showing the fallback. Independent of sample length or recognition mode; recognition continues."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input type="number" id="fallbackAfterSeconds" min="1" max="600" step="1"></div>
+                            <div class="form-row"><div class="setting-field-label"><label for="fallbackAfterSeconds">Show after (seconds)</label> <button type="button" class="setting-help" aria-label="Help: Show after (seconds)" data-setting-help="Time without a successful recognition before showing the fallback. Independent of sample length or recognition mode; recognition continues."><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></button></div><input type="number" id="fallbackAfterSeconds" min="1" max="600" step="any"></div>
                         </div>
                     </div>
                 </section>
@@ -789,8 +789,8 @@
                 </section>
 
                 <div class="settings-actions">
-                    <button class="btn-primary" type="submit">Save settings</button>
-                    <button class="btn-danger" type="button" id="reset-defaults">Reset to defaults</button>
+                    <button class="btn-primary" type="submit" disabled>Save settings</button>
+                    <button class="btn-danger" type="button" id="reset-defaults" disabled>Reset to defaults</button>
                 </div>
             </div>
 

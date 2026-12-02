@@ -187,7 +187,7 @@ function populatePixooDeviceSelect(savedIp = "", devices = []) {
 
 async function selectPixooDevice(ip, { announce = true } = {}) {
     const select = document.getElementById("divoomIp");
-    if (!select || pixooSelectionBusy) return false;
+    if (!select || pixooSelectionBusy || !CURRENT_CFG || !initialFormConfig || configLoadPromise) return false;
     const previous = String(CURRENT_CFG?.divoom?.ip || "");
     pixooSelectionBusy = true;
     select.disabled = true;
@@ -203,6 +203,7 @@ async function selectPixooDevice(ip, { announce = true } = {}) {
         if (CURRENT_CFG) {
             CURRENT_CFG.divoom = CURRENT_CFG.divoom || {};
             CURRENT_CFG.divoom.ip = data.ip || "";
+            if (initialFormConfig) initialFormConfig.divoom.ip = data.ip || "";
         }
         select.value = data.ip || "";
         setPixooDeviceStatus(data.ip ? `Saved: ${data.ip}` : "Automatic discovery enabled when needed.");

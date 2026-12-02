@@ -11,6 +11,7 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
@@ -60,6 +61,15 @@ impl App {
                     ),
                     _ => String::new(),
                 })
+            },
+        );
+        // Settings HTML and its scripts must use the same schema. Derive the
+        // cache key from the actual asset bytes, including local source updates.
+        let static_root = root.join("web/static");
+        templates.add_function(
+            "settings_asset",
+            move |filename: String| -> std::result::Result<String, minijinja::Error> {
+                settings_asset_url(&static_root, &filename)
             },
         );
         let app = Arc::new(Self {
@@ -127,5 +137,41 @@ impl App {
         Ok(
             json!({"ok":true,"mode":mode,"vinyl_running":mode==Mode::Vinyl,"spotify_running":mode==Mode::Spotify,"spotify":spotify}),
         )
+    }
+}
+
+fn settings_asset_url(
+    static_root: &std::path::Path,
+    filename: &str,
+) -> std::result::Result<String, minijinja::Error> {
+    if !crate::config::safe_relative(filename) {
+        return Err(minijinja::Error::new(
+            minijinja::ErrorKind::InvalidOperation,
+            "Invalid settings asset path",
+        ));
+    }
+    let content = std::fs::read(static_root.join(filename)).map_err(|error| {
+        minijinja::Error::new(minijinja::ErrorKind::InvalidOperation, error.to_string())
+    })?;
+    let digest = format!("{:x}", Sha256::digest(content));
+    Ok(format!("/static/{filename}?v={digest}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_asset_version_changes_with_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.js");
+        std::fs::write(&path, "old schema").unwrap();
+        let old = settings_asset_url(dir.path(), "config.js").unwrap();
+        assert_eq!(old, settings_asset_url(dir.path(), "config.js").unwrap());
+        std::fs::write(&path, "new schema").unwrap();
+        let new = settings_asset_url(dir.path(), "config.js").unwrap();
+        assert_ne!(old, new);
+        assert!(new.starts_with("/static/config.js?v="));
+        assert!(settings_asset_url(dir.path(), "../config.js").is_err());
     }
 }

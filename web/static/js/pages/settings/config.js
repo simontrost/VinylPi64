@@ -1,7 +1,55 @@
-async function loadConfig() {
-    const r = await fetch("/api/config");
+let initialFormConfig = null;
+let configLoadPromise = null;
+let configSaving = false;
+
+function syncConfigActions() {
+    const ready = Boolean(CURRENT_CFG && initialFormConfig && !configLoadPromise && !configSaving);
+    document.querySelectorAll('#settings-form button[type="submit"], #reset-defaults').forEach(button => {
+        button.disabled = !ready;
+    });
+}
+
+// Only a completely hydrated form may be saved. If any field or script is
+// missing, do not allow a partially populated form to overwrite settings.
+function loadConfig() {
+    if (configLoadPromise) return configLoadPromise;
+    CURRENT_CFG = null;
+    initialFormConfig = null;
+    configLoadPromise = hydrateConfig().then(cfg => {
+        const initial = collectSettingsConfig(cfg);
+        if (!initial) throw new Error("Configuration form is incomplete");
+        CURRENT_CFG = cfg;
+        initialFormConfig = initial;
+    }).catch(error => {
+        CURRENT_CFG = null;
+        initialFormConfig = null;
+        console.error(error);
+        showToast("Configuration could not be loaded. Saving is disabled; reload the page.", true);
+        throw error;
+    }).finally(() => {
+        configLoadPromise = null;
+        syncConfigActions();
+    });
+    syncConfigActions();
+    return configLoadPromise;
+}
+
+async function hydrateConfig() {
+    const r = await fetch("/api/config", { cache: "no-store" });
+    if (!r.ok) throw new Error(`Configuration request failed: ${r.status}`);
     const cfg = await r.json();
-    CURRENT_CFG = cfg;
+    for (const section of ["audio", "image", "fallback", "divoom", "debug", "behavior", "shazam", "spotify", "discogs", "homeassistant", "pixoo_automations"]) {
+        if (!cfg?.[section] || typeof cfg[section] !== "object" || Array.isArray(cfg[section])) {
+            throw new Error(`Missing configuration section: ${section}`);
+        }
+    }
+    // These fields are required by the current form schema. An old API or
+    // mixed HTML/JS version must not silently substitute defaults.
+    if (![cfg.fallback.after_seconds, cfg.behavior.stats_min_consecutive,
+        cfg.behavior.runout_min_dbfs, cfg.behavior.runout_max_dbfs,
+        cfg.behavior.runout_confirm_seconds].every(Number.isFinite)) {
+        throw new Error("Configuration schema does not match the settings page");
+    }
 
     const audio = cfg.audio || {};
     const image = cfg.image || {};
@@ -209,13 +257,19 @@ async function loadConfig() {
         homeassistant.webhook_id || "";
 
     syncDependentSettingStates();
+    return cfg;
 }
 
-async function saveConfig(e) {
-    e.preventDefault();
-    if (!CURRENT_CFG) return;
-
-    const cfg = JSON.parse(JSON.stringify(CURRENT_CFG));
+function collectSettingsConfig(source) {
+    // Disabled controls are also populated from config and can be saved later.
+    // Never turn a blank numeric field into a hard-coded default on save.
+    const incomplete = [...document.querySelectorAll('#settings-form input[type="number"]')]
+        .find(input => !Number.isFinite(input.valueAsNumber));
+    if (incomplete) {
+        showToast(`Missing numeric setting: ${incomplete.id}. Check the settings or reload.`, true);
+        return null;
+    }
+    const cfg = JSON.parse(JSON.stringify(source));
 
     cfg.audio = cfg.audio || {};
     cfg.audio.adaptive_sample = cfg.audio.adaptive_sample || {};
@@ -270,8 +324,7 @@ async function saveConfig(e) {
         }
         Object.assign(audio.progressive, { min_seconds: min, max_seconds: max, retry_interval_seconds: interval });
     }
-    behavior.stats_min_consecutive = Math.min(1000, Math.max(1,
-        parseInt(document.getElementById("trackConfirmations").value, 10) || 3));
+    behavior.stats_min_consecutive = document.getElementById("trackConfirmations").valueAsNumber;
     audio.sample_rate =
         parseInt(document.getElementById("audioSampleRate").value) || 44100;
     audio.channels =
@@ -337,10 +390,7 @@ async function saveConfig(e) {
     fallback.side_flip_image_path =
         document.getElementById("sideFlipImage").value || "assets/fallback/turn/turn_record.png";
     delete fallback.allowed_failures;
-    fallback.after_seconds = Math.max(
-        1,
-        Math.min(600, Number(document.getElementById("fallbackAfterSeconds").value) || 15),
-    );
+    fallback.after_seconds = document.getElementById("fallbackAfterSeconds").valueAsNumber;
 
     // DIVOOM
     divoom.ip =
@@ -475,20 +525,70 @@ async function saveConfig(e) {
     homeassistant.webhook_id =
         document.getElementById("webHookID").value;
 
+    return cfg;
+}
+
+// Compare to the initial form representation, not the raw API payload:
+// display normalization and legacy defaults must not become implicit edits.
+function settingsPatch(before, after) {
+    const patch = {};
+    for (const [key, value] of Object.entries(after)) {
+        const previous = before?.[key];
+        if (value !== null && typeof value === "object" && !Array.isArray(value)
+            && previous !== null && typeof previous === "object" && !Array.isArray(previous)) {
+            const child = settingsPatch(previous, value);
+            if (Object.keys(child).length) patch[key] = child;
+        } else if (JSON.stringify(value) !== JSON.stringify(previous)) {
+            patch[key] = value;
+        }
+    }
+    return patch;
+}
+
+function applySettingsPatch(target, patch) {
+    for (const [key, value] of Object.entries(patch)) {
+        if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+            target[key] = applySettingsPatch(target[key] || {}, value);
+        } else {
+            target[key] = value;
+        }
+    }
+    return target;
+}
+
+async function saveConfig(e) {
+    e.preventDefault();
+    if (!CURRENT_CFG || !initialFormConfig || configLoadPromise || configSaving) {
+        showToast("Settings are not ready. Reload the page before saving.", true);
+        return;
+    }
+    configSaving = true;
+    syncConfigActions();
     try {
+        const edited = collectSettingsConfig(CURRENT_CFG);
+        if (!edited) return;
+        const patch = settingsPatch(initialFormConfig, edited);
+        if (!Object.keys(patch).length) {
+            showToast("No settings changed.");
+            return;
+        }
         const response = await fetch("/api/config", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(cfg),
+            body: JSON.stringify(patch),
         });
         if (!response.ok) throw new Error(`Save failed: ${response.status}`);
         const result = await response.json();
-        CURRENT_CFG = cfg;
+        applySettingsPatch(CURRENT_CFG, patch);
+        initialFormConfig = edited;
         showToast(result.display_refresh_requested
             ? "Settings saved. Pixoo display refresh requested."
             : "Settings saved.");
     } catch (error) {
         console.error(error);
         showToast("Settings could not be saved.", true);
+    } finally {
+        configSaving = false;
+        syncConfigActions();
     }
 }

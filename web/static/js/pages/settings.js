@@ -3,6 +3,7 @@ initSettingsGallery();
 
 // A GIF choice is persisted immediately, independently of the full Settings Save button.
 document.getElementById("pixooStopGifSelect")?.addEventListener("change", async (event) => {
+    if (!CURRENT_CFG || !initialFormConfig || configLoadPromise) return;
     const fileId = event.target.value;
     const status = document.getElementById("pixooStopGifStatus");
     try {
@@ -14,6 +15,7 @@ document.getElementById("pixooStopGifSelect")?.addEventListener("change", async 
         if (CURRENT_CFG) {
             CURRENT_CFG.pixoo_automations = CURRENT_CFG.pixoo_automations || {};
             CURRENT_CFG.pixoo_automations.stop_gif_file_id = fileId;
+            if (initialFormConfig) initialFormConfig.pixoo_automations.stop_gif_file_id = fileId;
         }
         if (status) status.textContent = fileId ? "GIF selection saved." : "GIF selection cleared.";
     } catch (error) {
@@ -28,26 +30,29 @@ document.getElementById("pixooRefreshLikes")?.addEventListener("click", () => {
 
 document.getElementById("settings-form").addEventListener("submit", saveConfig);
 
-loadConfig().catch((error) => {
-    console.error(error);
-    showToast("Configuration could not be loaded.", true);
+loadConfig().catch(() => {
+    // loadConfig reports the failure and leaves Save / Reset disabled.
 });
 
 const resetBtn = document.getElementById("reset-defaults");
 if (resetBtn) {
     resetBtn.addEventListener("click", async () => {
+        if (!CURRENT_CFG || !initialFormConfig || configLoadPromise || configSaving) return;
         if (!confirm("Reset all settings to defaults?")) return;
-
-        const res = await fetch("/api/config/reset", {
-            method: "POST",
-        });
-
-        const data = await res.json().catch(() => ({}));
-        if (data.ok) {
+        configSaving = true;
+        syncConfigActions();
+        try {
+            const res = await fetch("/api/config/reset", { method: "POST" });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.ok) throw new Error("Reset failed");
             await loadConfig();
             showToast("Settings reset to defaults.");
-        } else {
-            showToast("Reset failed.", true);
+        } catch (error) {
+            console.error(error);
+            showToast("Reset or reload failed. Check your settings before saving.", true);
+        } finally {
+            configSaving = false;
+            syncConfigActions();
         }
     });
 }
