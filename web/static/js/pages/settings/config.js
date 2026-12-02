@@ -53,6 +53,7 @@ async function loadConfig() {
     document.getElementById("pickupStopConfirmSeconds").value =
         pickupUsage.stop_confirm_seconds ?? 30;
     syncRecognitionMode();
+    document.getElementById("trackConfirmations").value = behavior.stats_min_consecutive ?? 3;
 
     // IMAGE / DISPLAY
     document.getElementById("imageShowCover").checked = image.show_cover !== false;
@@ -100,8 +101,8 @@ async function loadConfig() {
         "sideFlipImagePath",
         fallback.side_flip_image_path || "assets/fallback/turn/turn_record.png",
     );
-    document.getElementById("fallbackAllowedFailures").value =
-        fallback.allowed_failures ?? 3;
+    document.getElementById("fallbackAfterSeconds").value =
+        fallback.after_seconds ?? 15;
 
     // DIVOOM / PIXOO
     pixooDiscoveredDevices = [];
@@ -269,6 +270,8 @@ async function saveConfig(e) {
         }
         Object.assign(audio.progressive, { min_seconds: min, max_seconds: max, retry_interval_seconds: interval });
     }
+    behavior.stats_min_consecutive = Math.min(1000, Math.max(1,
+        parseInt(document.getElementById("trackConfirmations").value, 10) || 3));
     audio.sample_rate =
         parseInt(document.getElementById("audioSampleRate").value) || 44100;
     audio.channels =
@@ -333,9 +336,10 @@ async function saveConfig(e) {
         document.getElementById("sideFlipEnabled").checked;
     fallback.side_flip_image_path =
         document.getElementById("sideFlipImage").value || "assets/fallback/turn/turn_record.png";
-    fallback.allowed_failures = Math.max(
+    delete fallback.allowed_failures;
+    fallback.after_seconds = Math.max(
         1,
-        parseInt(document.getElementById("fallbackAllowedFailures").value, 10) || 3,
+        Math.min(600, Number(document.getElementById("fallbackAfterSeconds").value) || 15),
     );
 
     // DIVOOM

@@ -2,7 +2,6 @@ mod progressive;
 
 use super::{Observation, Services};
 use crate::{
-    audio::analysis::AudioState,
     audio::service::AudioService,
     config::{Config, RecognitionMode},
     model::{Mode, Track},
@@ -47,12 +46,6 @@ impl Capture<'_> {
             std::future::pending::<()>().await;
         }
         tokio::time::sleep_until(next).await;
-        if mode == Mode::Vinyl
-            && cfg.behavior.runout_enabled
-            && audio_service.snapshot().state == AudioState::Runout
-        {
-            return Ok((None, Some(audio_service.level(&cfg.audio).await?), None));
-        }
         if mode == Mode::Spotify {
             return Ok::<_, anyhow::Error>((s.spotify.current().await?, None, None));
         };
@@ -68,12 +61,6 @@ impl Capture<'_> {
         let capture_started = Instant::now();
         let (mut track, level, captured_seconds) = match cfg.audio.recognition_mode {
             RecognitionMode::Sampling => {
-                if cfg.debug.logs {
-                    s.db.log(
-                        "DEBUG",
-                        &format!("Recording vinyl audio sample ({seconds:.1}s)…"),
-                    );
-                }
                 let (samples, level) = audio_service
                     .capture(&cfg.audio, seconds, cfg.debug.wav_path.clone())
                     .await?;
@@ -83,29 +70,27 @@ impl Capture<'_> {
             RecognitionMode::Progressive => {
                 let settings = &cfg.audio.progressive;
                 let capture = audio_service.progressive_capture(&cfg.audio, settings.max_seconds);
-                if cfg.debug.logs {
-                    s.db.log(
-                        "DEBUG",
-                        &format!(
-                            "Progressive recognition ({:.1}–{:.1}s)…",
-                            settings.min_seconds, settings.max_seconds
-                        ),
-                    );
-                }
                 progressive::search(capture, settings, |sample| async move {
-                    let seconds = sample.seconds();
                     let (samples, level) = sample.prepare(cfg.debug.wav_path.clone()).await?;
-                    if cfg.debug.logs {
-                        s.db.log(
-                            "DEBUG",
-                            &format!("Progressive recognition attempt ({seconds:.1}s of audio)"),
-                        );
-                    }
                     Ok((recognize(s, cfg, samples, level).await?, level))
                 })
                 .await?
             }
         };
+        if cfg.debug.logs {
+            let method = match cfg.audio.recognition_mode {
+                RecognitionMode::Sampling => "Sampling",
+                RecognitionMode::Progressive => "Progressive recognition",
+            };
+            let result = track.as_ref().map_or_else(
+                || "No match".to_owned(),
+                |t| format!("{} – {}", t.title, t.artist),
+            );
+            s.db.log(
+                "DEBUG",
+                &format!("{method}: {result} after {captured_seconds:.1}s"),
+            );
+        }
         if let Some(t) = &mut track {
             if let Err(e) = s.discogs.enrich(t, cfg, last) {
                 // Matching is optional enrichment. Never discard a valid
@@ -141,12 +126,6 @@ async fn recognize(
         && level < cfg.behavior.vinyl_audio_sleep_threshold_dbfs
     {
         return Ok(None);
-    }
-    if cfg.debug.logs {
-        s.db.log(
-            "DEBUG",
-            "Audio sample recorded; starting Shazam recognition…",
-        );
     }
     crate::net::recognize(&s.client, samples, cfg.shazam.timeout_seconds).await
 }

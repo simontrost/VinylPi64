@@ -191,7 +191,7 @@ impl Discogs {
         let accepted = best
             .is_some_and(|(_, evidence)| evidence.score >= cfg.discogs.min_match_confidence)
             && !ambiguous;
-        if cfg.debug.logs {
+        if cfg.debug.logs && tracing::enabled!(tracing::Level::TRACE) {
             let reason = if best.is_none() {
                 "no eligible candidate"
             } else if ambiguous {
@@ -235,7 +235,18 @@ impl Discogs {
                     .collect::<Vec<_>>()
                     .join("; ")
             };
-            self.db.log("DEBUG", &format!("Discogs match for {} – {} (album {:?}): {reason}; {} contextual releases, {} matching track artist credits, {} candidate tracks, {} eligible; rejected {:?}; minimum {:.3}; top: {top}; rejected artist credits: {rejected_artists}", t.artist, t.title, t.album, release_ids.len(), artist_credits.len(), matches.len(), ranked.len(), rejected, cfg.discogs.min_match_confidence));
+            tracing::trace!(
+                "Discogs match for {} – {} (album {:?}): {reason}; {} contextual releases, {} matching track artist credits, {} candidate tracks, {} eligible; rejected {:?}; minimum {:.3}; top: {top}; rejected artist credits: {rejected_artists}",
+                t.artist,
+                t.title,
+                t.album,
+                release_ids.len(),
+                artist_credits.len(),
+                matches.len(),
+                ranked.len(),
+                rejected,
+                cfg.discogs.min_match_confidence
+            );
         }
         let chosen = best
             .filter(|_| accepted)

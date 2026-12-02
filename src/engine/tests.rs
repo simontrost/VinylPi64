@@ -1,3 +1,4 @@
+use super::observation::runout_ready;
 use super::playback::ConfirmationCheckpoint;
 use super::*;
 use crate::config::Config;
@@ -9,6 +10,110 @@ fn track(title: &str) -> Track {
         ..Default::default()
     }
 }
+#[test]
+fn isolated_live_and_unrelated_matches_do_not_replace_display() {
+    let mut c = Confirmation::default();
+    let time = track("Time");
+    let live = track("Time (Live)");
+    let mut unrelated = track("Rita");
+    unrelated.artist = "Capt.Pigment".into();
+    for i in 1..=3 {
+        assert_eq!(c.ready_for_display(&time, None, 3), i == 3);
+        c.observe(&time, 3);
+    }
+    for candidate in [&live, &unrelated, &live] {
+        assert!(!c.ready_for_display(candidate, Some(&time), 3));
+        assert!(!c.observe(candidate, 3).0);
+    }
+    assert!(c.ready_for_display(&time, Some(&time), 3));
+    assert!(!c.observe(&time, 3).0);
+    let next = track("The Great Gig in the Sky");
+    for i in 1..=3 {
+        assert_eq!(c.ready_for_display(&next, Some(&time), 3), i == 3);
+        c.observe(&next, 3);
+    }
+}
+
+#[test]
+fn turn_record_requires_confirmed_adjacent_side_and_sustained_failure() {
+    let mut cfg = Config::default();
+    cfg.behavior.runout_enabled = true;
+    cfg.behavior.runout_confirm_seconds = 15.;
+    let mut c = Confirmation::default();
+    assert_eq!(c.side_flip_target(None), None);
+    let mut final_track = track("Final track");
+    final_track
+        .extra
+        .insert("discogs_release_id".into(), json!(42));
+    final_track.extra.insert("discogs_side".into(), json!("A"));
+    final_track
+        .extra
+        .insert("discogs_expected_next_side".into(), json!("A"));
+    for _ in 0..3 {
+        c.observe(&final_track, 3);
+    }
+    assert_eq!(c.side_flip_target(Some(&final_track)), None);
+    final_track
+        .extra
+        .insert("discogs_expected_next_side".into(), json!("B"));
+    let side = c.side_flip_target(Some(&final_track));
+    assert_eq!(side.as_deref(), Some("B"));
+    assert!(!runout_ready(&cfg, AudioState::Runout, 2, 20., None));
+    assert!(!runout_ready(
+        &cfg,
+        AudioState::Runout,
+        1,
+        20.,
+        side.as_deref()
+    ));
+    assert!(!runout_ready(
+        &cfg,
+        AudioState::Runout,
+        2,
+        14.,
+        side.as_deref()
+    ));
+    assert!(!runout_ready(
+        &cfg,
+        AudioState::Music,
+        2,
+        20.,
+        side.as_deref()
+    ));
+    assert!(runout_ready(
+        &cfg,
+        AudioState::Runout,
+        2,
+        15.,
+        side.as_deref()
+    ));
+    cfg.behavior.runout_enabled = false;
+    assert!(!runout_ready(
+        &cfg,
+        AudioState::Runout,
+        2,
+        20.,
+        side.as_deref()
+    ));
+}
+
+#[test]
+fn fallback_deadline_does_not_depend_on_sample_length() {
+    let first = tokio::time::Instant::now();
+    let deadline = first + Duration::from_secs(15);
+    assert_eq!(fallback_deadline(None, first, 15.), deadline);
+    for next in [3, 5, 12, 24] {
+        assert_eq!(
+            fallback_deadline(
+                Some(first.into_std()),
+                first + Duration::from_secs(next),
+                15.
+            ),
+            deadline
+        );
+    }
+}
+
 #[test]
 fn confirms_song_switches() {
     let mut c = Confirmation::default();

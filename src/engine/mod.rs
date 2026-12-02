@@ -37,12 +37,22 @@ type Observation = (
     Option<f64>,
     Option<recognition::CaptureTiming>,
 );
+fn fallback_deadline(
+    since: Option<Instant>,
+    next_capture: tokio::time::Instant,
+    seconds: f64,
+) -> tokio::time::Instant {
+    since
+        .map(tokio::time::Instant::from_std)
+        .unwrap_or(next_capture)
+        + Duration::from_secs_f64(seconds)
+}
+
 enum EngineEvent {
     Stop,
     Command(Option<ModeCommand>),
     ConfigChanged,
     CalibrationChanged,
-    Runout(bool),
     PowerOff,
     Observation(Box<Result<Observation>>),
 }
@@ -97,6 +107,24 @@ impl Engine {
             .context("Recognition engine stopped")?;
         rx.await.context("Recognition engine stopped")?
     }
+    fn clear_side_flip(&self, s: &Services) {
+        let mut v = self.status.borrow().clone();
+        v["runout_detected"] = json!(false);
+        v["side_flip_prompt_active"] = json!(false);
+        if let Some(fields) = v.as_object_mut() {
+            for key in [
+                "side_flip_to_side",
+                "side_flip_from_side",
+                "side_flip_next_title",
+                "side_flip_next_position",
+            ] {
+                fields.remove(key);
+            }
+        }
+        self.status.send_replace(v);
+        s.display.show(Content::Fallback(false));
+    }
+
     fn waiting(&self, mode: Mode, last: Option<Value>) {
         if let Some(mut status) = last.filter(|s| {
             s["artist"].as_str().is_some_and(|v| !v.is_empty())
@@ -148,7 +176,7 @@ impl Engine {
         // The dashboard may show the last recognized track while waiting.
         // On the physical Pixoo, immediately replace any old album art or
         // standby GIF with the normal fallback image when Vinyl or Spotify
-        // starts. Do not wait for the recognition-failure threshold.
+        // starts. Do not wait for the recognition timeout.
         // Fallback(false) is intentionally independent of fallback.enabled:
         // that setting only governs the later failure-triggered fallback.
         s.display.show(Content::Fallback(false));
@@ -204,8 +232,10 @@ impl Engine {
         let mut confirmation = Confirmation::default();
         let mut resume: Option<PlaybackResume> = None;
         let mut last: Option<Track> = None;
+        let mut last_generation: Option<u64> = None;
         let mut failures = 0usize;
         let mut first_failed_capture: Option<Instant> = None;
+        let mut fallback_since: Option<Instant> = None;
         let mut duration_resolver = DurationResolver::default();
         let mut wake = Wake {
             armed: true,
@@ -328,7 +358,7 @@ impl Engine {
                 v["is_playing"] = json!(false);
                 v["recognition_source"] = json!("unconfirmed");
                 self.status.send_replace(v);
-                if !(cfg.behavior.runout_enabled && snapshot.state == AudioState::Runout) {
+                if !runout_shown {
                     s.display.show(Content::Fallback(false));
                 }
                 display_fallback = true;
@@ -348,33 +378,67 @@ impl Engine {
                 p.chain_allowed = false;
             }
             let seconds = standby::sample_seconds(&cfg, mode, failures);
-            let operation = recognition::Capture {
-                mode,
-                cfg: &cfg,
-                audio: &audio_service,
-                services: &s,
-                last: last.as_ref(),
-                seconds,
-                next,
-                calibrating,
-                cancel: &cancel,
-            }
-            .observe();
-            let event = tokio::select! {
-                biased;
-                _ = cancel.cancelled() => EngineEvent::Stop,
-                command = commands.recv() => EngineEvent::Command(command),
-                _ = config_rx.changed() => EngineEvent::ConfigChanged,
-                _ = calibration_rx.changed() => EngineEvent::CalibrationChanged,
-                result = analysis_rx.wait_for(|x| (sleep_allowed && x.power_off_for(&cfg.behavior))
-                    || (cfg.behavior.runout_enabled && (x.state == AudioState::Runout) != runout_shown)), if mode == Mode::Vinyl && !calibrating && (sleep_allowed || cfg.behavior.runout_enabled) => {
-                    match result {
-                        Ok(state) if sleep_allowed && state.power_off_for(&cfg.behavior) => EngineEvent::PowerOff,
-                        Ok(state) => EngineEvent::Runout(state.state == AudioState::Runout),
-                        Err(_) => EngineEvent::Stop,
+            // Keep the in-flight capture alive when the fallback deadline expires.
+            // In particular, do not restart progressive collection at the deadline.
+            let event = {
+                let operation = recognition::Capture {
+                    mode,
+                    cfg: &cfg,
+                    audio: &audio_service,
+                    services: &s,
+                    last: last.as_ref(),
+                    seconds,
+                    next,
+                    calibrating,
+                    cancel: &cancel,
+                }
+                .observe();
+                tokio::pin!(operation);
+                let deadline = fallback_deadline(fallback_since, next, cfg.fallback.after_seconds);
+                loop {
+                    let timed_fallback = mode != Mode::Off
+                        && !calibrating
+                        && cfg.fallback.enabled
+                        && !display_fallback
+                        && !runout_shown
+                        && !predicted.as_ref().is_some_and(|p| p.visible);
+                    tokio::select! {
+                        biased;
+                        _ = cancel.cancelled() => break EngineEvent::Stop,
+                        command = commands.recv() => break EngineEvent::Command(command),
+                        _ = config_rx.changed() => break EngineEvent::ConfigChanged,
+                        _ = calibration_rx.changed() => break EngineEvent::CalibrationChanged,
+                        result = analysis_rx.wait_for(|x| (sleep_allowed && x.power_off_for(&cfg.behavior))
+                            || (runout_shown && x.state != AudioState::Runout)), if sleep_allowed || runout_shown => {
+                            match result {
+                                Ok(state) if sleep_allowed && state.power_off_for(&cfg.behavior) => break EngineEvent::PowerOff,
+                                Ok(_) => {
+                                    runout_shown = false;
+                                    last_generation = None;
+                                    failures = 0;
+                                    first_failed_capture = None;
+                                    self.clear_side_flip(&s);
+                                }
+                                Err(_) => break EngineEvent::Stop,
+                            }
+                        }
+                        result = &mut operation => break EngineEvent::Observation(Box::new(result)),
+                        _ = tokio::time::sleep_until(deadline), if timed_fallback => {
+                            s.display.show(Content::Fallback(false));
+                            display_fallback = true;
+                            let mut v = self.status.borrow().clone();
+                            v["is_playing"] = json!(false);
+                            v["updated_at"] = json!(chrono::Utc::now().timestamp_millis());
+                            if mode == Mode::Vinyl && v["recognition_source"] != "unconfirmed"
+                                && let Err(e) = s.db.save_status(mode, &v)
+                            {
+                                s.db.log("WARNING", &format!("Saving fallback status failed: {e}"));
+                            }
+                            self.status.send_replace(v);
+                            s.db.log("INFO", &format!("No recognition for {:.0}s; showing fallback", cfg.fallback.after_seconds));
+                        }
                     }
-                },
-                result = operation => EngineEvent::Observation(Box::new(result)),
+                }
             };
             match event {
                 EngineEvent::Stop => break,
@@ -382,18 +446,25 @@ impl Engine {
                     wake.above = 0.;
                     wake.below = 0.;
                     // Re-evaluate wake enable/device settings immediately.
-                    if !s.config.get().behavior.runout_enabled && runout_shown {
+                    let updated = s.config.get();
+                    if runout_shown
+                        && (!updated.behavior.runout_enabled
+                            || !updated.discogs.enabled
+                            || !updated.fallback.side_flip_enabled)
+                    {
                         runout_shown = false;
-                        let mut v = self.status.borrow().clone();
-                        v["runout_detected"] = json!(false);
-                        v["side_flip_prompt_active"] = json!(false);
-                        self.status.send_replace(v);
-                        s.display.show(Content::Fallback(false));
+                        self.clear_side_flip(&s);
                     }
                     next = tokio::time::Instant::now();
                 }
                 EngineEvent::CalibrationChanged => {
                     first_failed_capture = None;
+                    fallback_since = None;
+                    last_generation = None;
+                    if runout_shown {
+                        runout_shown = false;
+                        self.clear_side_flip(&s);
+                    }
                     anchor = None;
                     predicted = None;
                     recent_predictions.clear();
@@ -420,64 +491,16 @@ impl Engine {
                         confirmation = Confirmation::default();
                         resume = None;
                         last = None;
+                        last_generation = None;
                         anchor = None;
                         predicted = None;
                         recent_predictions.clear();
                         runout_shown = false;
                         failures = 0;
                         first_failed_capture = None;
+                        fallback_since = None;
                         manual = false;
                         display_fallback = true;
-                    }
-                    next = tokio::time::Instant::now();
-                }
-                EngineEvent::Runout(active) => {
-                    runout_shown = active;
-                    if active {
-                        let side = last.as_ref().and_then(crate::discogs::side_flip_target);
-                        s.display.show(match &side {
-                            Some(side) => Content::SideFlip(side.clone()),
-                            None => Content::Fallback(true),
-                        });
-                        s.db.log(
-                            "INFO",
-                            "Run-out groove detected; showing turn-record fallback",
-                        );
-                        display_fallback = true;
-                        anchor = None;
-                        predicted = None;
-                        recent_predictions.clear();
-                        failures = 0;
-                        first_failed_capture = None;
-                        confirmation.failure();
-                        let mut v = self.status.borrow().clone();
-                        v["is_playing"] = json!(false);
-                        v["runout_detected"] = json!(true);
-                        v["recognition_source"] = json!("unconfirmed");
-                        v["side_flip_prompt_active"] = json!(side.is_some());
-                        v["side_flip_to_side"] = json!(side);
-                        v["side_flip_from_side"] = last
-                            .as_ref()
-                            .and_then(|t| t.extra.get("discogs_side"))
-                            .cloned()
-                            .unwrap_or(Value::Null);
-                        v["side_flip_next_title"] = last
-                            .as_ref()
-                            .and_then(|t| t.extra.get("discogs_expected_next_title"))
-                            .cloned()
-                            .unwrap_or(Value::Null);
-                        v["side_flip_next_position"] = last
-                            .as_ref()
-                            .and_then(|t| t.extra.get("discogs_expected_next_position"))
-                            .cloned()
-                            .unwrap_or(Value::Null);
-                        v["updated_at"] = json!(chrono::Utc::now().timestamp_millis());
-                        self.status.send_replace(v);
-                    } else {
-                        let mut v = self.status.borrow().clone();
-                        v["runout_detected"] = json!(false);
-                        v["side_flip_prompt_active"] = json!(false);
-                        self.status.send_replace(v);
                     }
                     next = tokio::time::Instant::now();
                 }
@@ -498,12 +521,14 @@ impl Engine {
                         };
                         confirmation = Confirmation::default();
                         last = None;
+                        last_generation = None;
                         anchor = None;
                         predicted = None;
                         recent_predictions.clear();
                         runout_shown = false;
                         failures = 0;
                         first_failed_capture = None;
+                        fallback_since = None;
                         manual = command.mode == Mode::Vinyl;
                         display_fallback = true;
                         spotify_previous = None;
@@ -519,8 +544,10 @@ impl Engine {
                         confirmation,
                         resume,
                         last,
+                        last_generation,
                         failures,
                         first_failed_capture,
+                        fallback_since,
                         duration_resolver,
                         wake,
                         manual,
@@ -538,8 +565,10 @@ impl Engine {
                         confirmation,
                         resume,
                         last,
+                        last_generation,
                         failures,
                         first_failed_capture,
+                        fallback_since,
                         duration_resolver,
                         wake,
                         manual,

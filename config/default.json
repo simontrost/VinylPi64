@@ -97,7 +97,7 @@
     "image_path": "assets/fallback/normal/Fallback.png",
     "side_flip_enabled": true,
     "side_flip_image_path": "assets/fallback/turn/turn_record.png",
-    "allowed_failures": 3
+    "after_seconds": 15
   },
   "behavior": {
     "loop_delay_seconds": 1,

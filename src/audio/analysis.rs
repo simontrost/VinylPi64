@@ -45,6 +45,7 @@ pub(crate) struct Analysis {
     quiet_seconds: f64,
     power_below_seconds: f64,
     raw_music: bool,
+    heard_music: bool,
     raw_quiet: f64,
     raw_return: f64,
     pub snapshot: Snapshot,
@@ -78,6 +79,8 @@ impl Analysis {
                         .checked_sub(std::time::Duration::from_secs_f64(self.raw_return));
                 }
                 self.raw_music = true;
+                self.heard_music = true;
+                self.quiet_seconds = 0.;
                 self.raw_quiet = 0.;
             }
         } else if level >= cfg.runout_min_dbfs {
@@ -104,6 +107,7 @@ impl Analysis {
                 self.snapshot.generation = self.snapshot.generation.wrapping_add(1);
             }
             self.raw_music = false;
+            self.heard_music = false;
             self.raw_quiet = 0.;
             self.quiet_seconds = 0.;
             AudioState::Idle
@@ -111,8 +115,17 @@ impl Analysis {
             self.quiet_seconds = 0.;
             AudioState::Music
         } else {
-            self.quiet_seconds += seconds;
-            if cfg.runout_enabled && self.quiet_seconds >= cfg.runout_confirm_seconds {
+            // The median can remain quiet even after music has returned.
+            // Count only actual groove-level samples, not loud samples (or
+            // below-groove silence). A sustained return resets the timer above;
+            // isolated clicks merely pause it.
+            if level >= cfg.runout_min_dbfs && level < cfg.runout_max_dbfs {
+                self.quiet_seconds += seconds;
+            }
+            if cfg.runout_enabled
+                && self.heard_music
+                && self.quiet_seconds >= cfg.runout_confirm_seconds
+            {
                 self.raw_music = false;
                 self.raw_quiet = 0.;
                 AudioState::Runout
@@ -151,6 +164,57 @@ mod tests {
         a.reset();
         assert!(!a.snapshot.power_off);
     }
+    #[test]
+    fn lead_in_and_interrupted_quiet_are_not_runout() {
+        let mut cfg = crate::config::Config::default().behavior;
+        cfg.runout_enabled = true;
+        cfg.runout_confirm_seconds = 5.;
+        let mut a = Analysis::default();
+        for _ in 0..60 {
+            assert_ne!(a.observe(-47., 0.5, &cfg).state, AudioState::Runout);
+        }
+        assert_eq!(a.snapshot.state, AudioState::Quiet);
+        for _ in 0..10 {
+            a.observe(-20., 0.5, &cfg);
+        }
+        for _ in 0..4 {
+            for _ in 0..8 {
+                assert_ne!(a.observe(-47., 0.5, &cfg).state, AudioState::Runout);
+            }
+            for _ in 0..2 {
+                assert_ne!(a.observe(-20., 0.5, &cfg).state, AudioState::Runout);
+            }
+        }
+        for _ in 0..20 {
+            a.observe(-47., 0.5, &cfg);
+        }
+        assert_eq!(a.snapshot.state, AudioState::Runout);
+    }
+
+    #[test]
+    fn loud_samples_do_not_advance_runout_timer() {
+        let mut cfg = crate::config::Config::default().behavior;
+        cfg.runout_enabled = true;
+        cfg.runout_confirm_seconds = 5.;
+        let mut a = Analysis::default();
+        for _ in 0..10 {
+            a.observe(-20., 0.5, &cfg);
+        }
+        // Establish a quiet median, then approach the threshold precisely.
+        for _ in 0..14 {
+            assert_ne!(a.observe(-47., 0.5, &cfg).state, AudioState::Runout);
+        }
+        assert_eq!(a.quiet_seconds, 4.5);
+        assert_ne!(a.observe(-20., 0.5, &cfg).state, AudioState::Runout);
+        assert_eq!(a.quiet_seconds, 4.5);
+        assert_ne!(a.observe(-20., 0.5, &cfg).state, AudioState::Runout);
+        assert_eq!(a.quiet_seconds, 0.);
+        for _ in 0..9 {
+            assert_ne!(a.observe(-47., 0.5, &cfg).state, AudioState::Runout);
+        }
+        assert_eq!(a.observe(-47., 0.5, &cfg).state, AudioState::Runout);
+    }
+
     #[test]
     fn classifies_audio_states() {
         let mut cfg = crate::config::Config::default().behavior;

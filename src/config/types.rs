@@ -144,7 +144,7 @@ pub struct Fallback {
     pub image_path: String,
     pub side_flip_enabled: bool,
     pub side_flip_image_path: String,
-    pub allowed_failures: f64,
+    pub after_seconds: f64,
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
 }

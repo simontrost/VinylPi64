@@ -35,6 +35,10 @@ impl Config {
             d.remove("prefer_collection");
             d.remove("infer_unrecognized_next");
         }
+        // Legacy failure counts have no mode-independent time conversion.
+        if let Some(fallback) = value.get_mut("fallback").and_then(Value::as_object_mut) {
+            fallback.remove("allowed_failures");
+        }
         let mut defaults = serde_json::to_value(Self::default())?;
         merge(&mut defaults, value);
         let mut cfg: Self =
@@ -184,11 +188,11 @@ impl Config {
             self.behavior.stats_min_consecutive,
             self.behavior.vinyl_auto_sleep_iterations,
             self.spotify.auto_sleep_iterations,
-            self.fallback.allowed_failures,
         ] {
             range("iteration count", n, 1., 1000.)?;
             ensure!(n.fract() == 0., "Iteration count must be integral");
         }
+        range("fallback delay", self.fallback.after_seconds, 1., 600.)?;
         ensure!(
             ["none", "community_gif", "brightness_off"]
                 .contains(&self.pixoo_automations.off_action.as_str()),
@@ -316,6 +320,22 @@ mod tests {
             assert!(cfg.debug.logs);
         }
     }
+    #[test]
+    fn fallback_seconds_migrates_legacy_counts() {
+        let legacy = Config::from_value(json!({"fallback":{"allowed_failures":3}})).unwrap();
+        assert_eq!(legacy.fallback.after_seconds, 15.);
+        assert!(
+            legacy.public()["fallback"]
+                .get("allowed_failures")
+                .is_none()
+        );
+        let cfg = Config::from_value(json!({"fallback":{"allowed_failures":3,"after_seconds":22}}))
+            .unwrap();
+        assert_eq!(cfg.fallback.after_seconds, 22.);
+        assert!(Config::from_value(json!({"fallback":{"after_seconds":0}})).is_err());
+        assert!(Config::from_value(json!({"fallback":{"after_seconds":601}})).is_err());
+    }
+
     #[test]
     fn animation_modes() {
         for mode in ["stream", "gif_url", "rgb_animation"] {

@@ -12,6 +12,18 @@ pub(super) struct Confirmation {
     pub(super) pending_tracks: std::collections::HashSet<String>,
 }
 impl Confirmation {
+    pub(super) fn side_flip_target(&self, last: Option<&Track>) -> Option<String> {
+        last.filter(|t| self.counted == t.identity())
+            .and_then(crate::discogs::side_flip_target)
+    }
+
+    pub(super) fn ready_for_display(&self, t: &Track, last: Option<&Track>, min: usize) -> bool {
+        let id = t.identity();
+        last.is_some_and(|previous| previous.identity() == id)
+            || min <= 1
+            || (self.candidate == id && self.consecutive + 1 >= min)
+    }
+
     pub(super) fn observe(&mut self, t: &Track, min: usize) -> (bool, bool) {
         let id = t.identity();
         if self.candidate == id {

@@ -15,12 +15,44 @@ use anyhow::Result;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
+fn side_flip_fields(v: &mut Value, last: Option<&Track>, side: &str) {
+    v["side_flip_to_side"] = json!(side);
+    for (field, key) in [
+        ("side_flip_from_side", "discogs_side"),
+        ("side_flip_next_title", "discogs_expected_next_title"),
+        ("side_flip_next_position", "discogs_expected_next_position"),
+    ] {
+        v[field] = last
+            .and_then(|t| t.extra.get(key))
+            .cloned()
+            .unwrap_or(Value::Null);
+    }
+}
+
+// Do not treat the physical RMS classifier as proof of the end of a record.
+// A successful match restarts this independent evidence window.
+pub(super) fn runout_ready(
+    cfg: &Config,
+    state: AudioState,
+    failures: usize,
+    failed_seconds: f64,
+    side: Option<&str>,
+) -> bool {
+    cfg.behavior.runout_enabled
+        && state == AudioState::Runout
+        && failures >= 2
+        && failed_seconds >= cfg.behavior.runout_confirm_seconds
+        && side.is_some()
+}
+
 pub(super) struct LoopState {
     pub(super) confirmation: Confirmation,
     pub(super) resume: Option<PlaybackResume>,
     pub(super) last: Option<Track>,
+    pub(super) last_generation: Option<u64>,
     pub(super) failures: usize,
     pub(super) first_failed_capture: Option<Instant>,
+    pub(super) fallback_since: Option<Instant>,
     pub(super) duration_resolver: DurationResolver,
     pub(super) wake: Wake,
     pub(super) manual: bool,
@@ -63,8 +95,10 @@ impl Engine {
             mut confirmation,
             mut resume,
             mut last,
+            mut last_generation,
             mut failures,
             mut first_failed_capture,
+            mut fallback_since,
             mut duration_resolver,
             mut wake,
             mut manual,
@@ -73,7 +107,7 @@ impl Engine {
             mut recent_predictions,
             mut runout_shown,
             mut display_fallback,
-            next: _,
+            next: scheduled_capture,
             mut spotify_previous,
             mut unavailable,
             mut audio_warning_last_logged,
@@ -90,6 +124,9 @@ impl Engine {
             match result {
                 Err(e) => {
                     first_failed_capture = None;
+                    if mode != Mode::Off && fallback_since.is_none() {
+                        fallback_since = Some(scheduled_capture.into_std());
+                    }
                     unavailable = (unavailable + 1).min(6);
                     let delay = (5u64 << unavailable.saturating_sub(1)).min(300);
                     next = tokio::time::Instant::now() + Duration::from_secs(delay);
@@ -133,14 +170,6 @@ impl Engine {
                     unavailable = 0;
                     audio_warning_last_logged = None;
                     let snapshot = audio_service.snapshot();
-                    if mode == Mode::Vinyl
-                        && cfg.behavior.runout_enabled
-                        && snapshot.state == AudioState::Runout
-                    {
-                        // The state transition owns the fallback; no failed-match sleep
-                        // or prediction may overwrite it while the groove continues.
-                        break 'observation;
-                    }
                     if mode == Mode::Off
                         && let Some(level) = level
                     {
@@ -162,8 +191,10 @@ impl Engine {
                             confirmation = Confirmation::default();
                             failures = 0;
                             first_failed_capture = None;
+                            fallback_since = None;
                             display_fallback = true;
                             last = None;
+                            last_generation = None;
                             anchor = None;
                             predicted = None;
                             recent_predictions.clear();
@@ -173,6 +204,35 @@ impl Engine {
                         break 'observation;
                     }
                     if let Some(mut t) = track {
+                        if runout_shown || self.status.borrow()["side_flip_prompt_active"] == true {
+                            runout_shown = false;
+                            last_generation = None;
+                            self.clear_side_flip(s);
+                        }
+                        let threshold = if mode == Mode::Spotify {
+                            1
+                        } else {
+                            cfg.behavior.stats_min_consecutive as usize
+                        };
+                        if mode == Mode::Vinyl
+                            && !confirmation.ready_for_display(&t, last.as_ref(), threshold)
+                        {
+                            // A candidate is evidence of music, but not permission to
+                            // overwrite a confirmed track, prediction or restart checkpoint.
+                            confirmation.observe(&t, threshold);
+                            failures = 0;
+                            first_failed_capture = None;
+                            fallback_since = None;
+                            s.db.log(
+                                "DEBUG",
+                                &format!(
+                                    "Candidate: {} – {} ({}/{})",
+                                    t.title, t.artist, confirmation.consecutive, threshold
+                                ),
+                            );
+                            break 'observation;
+                        }
+                        last_generation = Some(snapshot.generation);
                         if mode == Mode::Vinyl
                             && cfg.behavior.predictive_recognition_enabled
                             && cfg.discogs.enabled
@@ -182,6 +242,7 @@ impl Engine {
                         }
                         failures = 0;
                         first_failed_capture = None;
+                        fallback_since = None;
                         if mode == Mode::Vinyl
                             && t.duration_ms.is_none()
                             && let Some(p) = predicted
@@ -202,11 +263,6 @@ impl Engine {
                         // Do not discard the restart guard because
                         // of one stray Shazam match. A *different* song
                         // must reach the usual confirmation threshold.
-                        let threshold = if mode == Mode::Spotify {
-                            1
-                        } else {
-                            cfg.behavior.stats_min_consecutive as usize
-                        };
                         let confirmed_different = if confirmation.candidate == id {
                             confirmation.consecutive + 1 >= threshold
                         } else {
@@ -255,18 +311,6 @@ impl Engine {
                         // confirmation or lose a pending album session.
                         let before_confirmation = confirmation.clone();
                         let (count, new_album) = confirmation.observe(&t, threshold);
-                        if cfg.debug.logs && !count && mode == Mode::Vinyl && changed {
-                            s.db.log(
-                                "DEBUG",
-                                &format!(
-                                    "Recognition candidate: {} – {} (confirmation {}/{})",
-                                    t.artist,
-                                    t.title,
-                                    confirmation.consecutive,
-                                    cfg.behavior.stats_min_consecutive as usize
-                                ),
-                            );
-                        }
                         if count {
                             s.db.log(
                                 "INFO",
@@ -403,46 +447,71 @@ impl Engine {
                             s.display.show(Content::Track(Box::new(t.clone())));
                             display_fallback = false;
                         }
-                        if cfg.debug.logs {
-                            let action = if changed {
-                                "Pixoo update queued (new track)"
-                            } else if returning_from_fallback {
-                                "Pixoo update queued (returning from fallback)"
-                            } else {
-                                "same as before; Pixoo unchanged"
-                            };
+                        if changed || returning_from_fallback {
                             s.db.log(
-                                if changed { "INFO" } else { "DEBUG" },
-                                &format!(
-                                    "{} recognized: {} – {}{}; {action}",
-                                    mode.as_str(),
-                                    t.artist,
-                                    t.title,
-                                    t.album
-                                        .as_ref()
-                                        .map(|a| format!(" ({a})"))
-                                        .unwrap_or_default()
-                                ),
+                                "INFO",
+                                &format!("{}: {} – {}", mode.as_str(), t.title, t.artist),
                             );
                         }
                         last = Some(t);
                     } else {
                         failures += 1;
-                        if mode == Mode::Vinyl && first_failed_capture.is_none() {
-                            first_failed_capture = capture_started;
-                        }
-                        if cfg.debug.logs {
-                            s.db.log(
-                                "DEBUG",
-                                &format!(
-                                    "{}: no song recognized ({} consecutive unsuccessful samples)",
-                                    mode.as_str(),
-                                    failures
-                                ),
-                            );
-                        }
+                        let started = capture_started.unwrap_or(scheduled_capture.into_std());
+                        first_failed_capture.get_or_insert(started);
+                        fallback_since.get_or_insert(started);
                         confirmation.failure();
                         spotify_previous = None;
+                        let flip = if mode == Mode::Vinyl
+                            && cfg.discogs.enabled
+                            && cfg.fallback.side_flip_enabled
+                            && last_generation == Some(snapshot.generation)
+                        {
+                            confirmation.side_flip_target(last.as_ref())
+                        } else {
+                            None
+                        };
+                        // A quiet groove alone is not evidence that the side ended.
+                        // Require two independent unsuccessful captures after the last
+                        // accepted match, and a known adjacent Discogs side.
+                        let failed_seconds = first_failed_capture
+                            .map_or(0., |started| started.elapsed().as_secs_f64());
+                        if runout_ready(
+                            cfg,
+                            snapshot.state,
+                            failures,
+                            failed_seconds,
+                            flip.as_deref(),
+                        ) && let Some(side) = flip.as_deref()
+                        {
+                            if !runout_shown {
+                                runout_shown = true;
+                                display_fallback = true;
+                                anchor = None;
+                                predicted = None;
+                                recent_predictions.clear();
+                                s.display.show(Content::SideFlip(side.to_owned()));
+                                s.db.log(
+                                    "INFO",
+                                    &format!(
+                                        "Run-out groove confirmed; turn record to side {side}"
+                                    ),
+                                );
+                                let mut v = self.status.borrow().clone();
+                                v["is_playing"] = json!(false);
+                                v["runout_detected"] = json!(true);
+                                v["recognition_source"] = json!("unconfirmed");
+                                v["side_flip_prompt_active"] = json!(true);
+                                side_flip_fields(&mut v, last.as_ref(), side);
+                                v["updated_at"] = json!(chrono::Utc::now().timestamp_millis());
+                                self.status.send_replace(v);
+                            }
+                            break 'observation;
+                        }
+                        if runout_shown {
+                            runout_shown = false;
+                            last_generation = None;
+                            self.clear_side_flip(s);
+                        }
                         if mode == Mode::Vinyl
                             && cfg.behavior.predictive_recognition_enabled
                             && cfg.discogs.enabled
@@ -623,27 +692,33 @@ impl Engine {
                                 display_fallback = true;
                             }
                         }
-                        let flip = if mode == Mode::Vinyl
-                            && !cfg.behavior.runout_enabled
-                            && cfg.discogs.enabled
-                            && cfg.fallback.side_flip_enabled
-                        {
-                            last.as_ref().and_then(crate::discogs::side_flip_target)
-                        } else {
-                            None
-                        };
-                        if failures == cfg.fallback.allowed_failures as usize
-                            || (failures > cfg.fallback.allowed_failures as usize
-                                && !display_fallback)
-                        {
-                            s.db.log("INFO", if flip.is_some() { "Recognition failed repeatedly; displaying record side-flip prompt" } else if cfg.fallback.enabled { "Recognition failed repeatedly; displaying fallback image" } else { "Recognition failed repeatedly; fallback disabled" });
-                            if let Some(side) = &flip {
-                                s.display.show(Content::SideFlip(side.clone()));
-                                display_fallback = true;
-                            } else if cfg.fallback.enabled {
-                                s.display.show(Content::Fallback(false));
-                                display_fallback = true;
-                            }
+                        let fallback_due = fallback_since.is_some_and(|started| {
+                            started.elapsed().as_secs_f64() >= cfg.fallback.after_seconds
+                        });
+                        let flip = flip.filter(|_| !cfg.behavior.runout_enabled);
+                        let active_flip = fallback_due && flip.is_some();
+                        let already_flip = self.status.borrow()["side_flip_prompt_active"] == true;
+                        let newly_fallback = fallback_due && !display_fallback;
+                        if let Some(side) = flip.as_ref().filter(|_| active_flip && !already_flip) {
+                            s.display.show(Content::SideFlip(side.clone()));
+                            display_fallback = true;
+                            s.db.log(
+                                "INFO",
+                                &format!("Recognition timeout; turn record to side {side}"),
+                            );
+                        } else if already_flip && !active_flip {
+                            self.clear_side_flip(s);
+                            display_fallback = true;
+                        } else if newly_fallback && cfg.fallback.enabled {
+                            s.display.show(Content::Fallback(false));
+                            display_fallback = true;
+                            s.db.log(
+                                "INFO",
+                                &format!(
+                                    "No recognition for {:.0}s; showing fallback",
+                                    cfg.fallback.after_seconds
+                                ),
+                            );
                         }
                         // Vinyl standby is driven exclusively by confirmed power-off
                         // audio levels, never by unsuccessful recognition attempts.
@@ -663,37 +738,25 @@ impl Engine {
                             confirmation = Confirmation::default();
                             resume = None;
                             last = None;
+                            last_generation = None;
                             anchor = None;
                             predicted = None;
                             recent_predictions.clear();
                             runout_shown = false;
+                            failures = 0;
+                            first_failed_capture = None;
+                            fallback_since = None;
+                            display_fallback = true;
                         } else {
                             let mut v = self.status.borrow().clone();
                             v["is_playing"] = json!(false);
-                            let active_flip = failures >= cfg.fallback.allowed_failures as usize
-                                && flip.is_some();
                             v["side_flip_prompt_active"] = json!(active_flip);
                             if active_flip {
                                 let side = flip.as_deref().unwrap_or_default();
-                                v["side_flip_from_side"] = last
-                                    .as_ref()
-                                    .and_then(|t| t.extra.get("discogs_side"))
-                                    .cloned()
-                                    .unwrap_or(Value::Null);
-                                v["side_flip_to_side"] = json!(side);
-                                v["side_flip_next_title"] = last
-                                    .as_ref()
-                                    .and_then(|t| t.extra.get("discogs_expected_next_title"))
-                                    .cloned()
-                                    .unwrap_or(Value::Null);
-                                v["side_flip_next_position"] = last
-                                    .as_ref()
-                                    .and_then(|t| t.extra.get("discogs_expected_next_position"))
-                                    .cloned()
-                                    .unwrap_or(Value::Null);
+                                side_flip_fields(&mut v, last.as_ref(), side);
                             }
                             v["updated_at"] = json!(chrono::Utc::now().timestamp_millis());
-                            if failures == cfg.fallback.allowed_failures as usize
+                            if newly_fallback
                                 && mode == Mode::Vinyl
                                 && v["recognition_source"] != "unconfirmed"
                                 && let Err(e) = s.db.save_status(mode, &v)
@@ -710,8 +773,10 @@ impl Engine {
             confirmation,
             resume,
             last,
+            last_generation,
             failures,
             first_failed_capture,
+            fallback_since,
             duration_resolver,
             wake,
             manual,

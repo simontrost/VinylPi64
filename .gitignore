@@ -19,4 +19,4 @@ vinylpi.env
 Thumbs.db
 .idea/
 .vscode/
-/set-version.ps1
+/*.ps1
