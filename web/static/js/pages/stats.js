@@ -345,6 +345,11 @@ function renderAlbumCarousel(albums = []) {
     }
 
     root.replaceChildren();
+    const caption = document.getElementById("album-carousel-caption");
+    if (caption) {
+        caption.textContent = "";
+        caption.hidden = true;
+    }
     albumCarouselIndex = 0;
     const items = albums.filter((album) => album.cover_url).slice(0, 10);
 
@@ -364,13 +369,18 @@ function renderAlbumCarousel(albums = []) {
         image.src = album.cover_url;
         image.alt = `${album.name || "Album"} cover`;
         image.loading = "lazy";
-        image.addEventListener("error", () => slide.remove(), { once: true });
+        slide.dataset.caption = [album.name || "Unknown album", album.artist].filter(Boolean).join(" - ");
+        image.addEventListener("error", () => {
+            // A previous filter's detached image must not change this carousel.
+            if (slide.parentElement !== root) return;
+            const previous = Array.from(root.querySelectorAll(".album-slide"));
+            const removedIndex = previous.indexOf(slide);
+            slide.remove();
+            if (removedIndex < albumCarouselIndex) albumCarouselIndex--;
+            updateAlbumCarousel();
+        }, { once: true });
 
-        const title = document.createElement("div");
-        title.className = "album-slide-title";
-        title.textContent = `${album.name || "Unknown album"} · ${formatCount(album.count, "play")}`;
-
-        slide.append(image, title);
+        slide.appendChild(image);
         root.appendChild(slide);
     });
 
@@ -387,9 +397,31 @@ function renderAlbumCarousel(albums = []) {
 }
 
 function updateAlbumCarousel() {
-    const slides = Array.from(document.querySelectorAll(".album-slide"));
+    const root = document.getElementById("album-carousel");
+    if (!root) return;
+    const caption = document.getElementById("album-carousel-caption");
+    const slides = Array.from(root.querySelectorAll(".album-slide"));
     const total = slides.length;
-    if (!total) return;
+    if (!total) {
+        if (caption) {
+            caption.textContent = "";
+            caption.hidden = true;
+        }
+        if (albumCarouselTimer) clearInterval(albumCarouselTimer);
+        albumCarouselTimer = null;
+        if (!root.querySelector(".stats-empty")) {
+            const empty = document.createElement("div");
+            empty.className = "stats-empty";
+            empty.textContent = "No album covers available yet.";
+            root.appendChild(empty);
+        }
+        return;
+    }
+    albumCarouselIndex = ((albumCarouselIndex % total) + total) % total;
+    if (caption) {
+        caption.textContent = slides[albumCarouselIndex].dataset.caption || "";
+        caption.hidden = false;
+    }
 
     slides.forEach((slide, index) => {
         let offset = index - albumCarouselIndex;

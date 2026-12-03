@@ -4,13 +4,13 @@
 
 {% block page_styles %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/components/vinyl-loader.css') }}?v=20261022">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/stats.css') }}?v=20261031-library-page">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/stats.css') }}?v=20261203-cover-caption">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/spotify.css') }}?v=20261203-accounts1">
 {% endblock %}
 
 {% block page_scripts %}
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="{{ url_for('static', filename='js/pages/stats.js') }}?v=20261203-accounts1" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/stats.js') }}?v=20261203-cover-caption" defer></script>
     <script src="{{ url_for('static', filename='js/pages/spotify_stats.js') }}?v=20261203-accounts1" defer></script>
 {% endblock %}
 
@@ -92,9 +92,10 @@
             </article>
             <article class="stats-card stats-chart-card album-carousel-card">
                 <div class="stats-card-heading">
-                    <h2>Top Album Covers</h2>
+                    <h2>In Rotation</h2>
                 </div>
                 <div id="album-carousel" class="album-carousel"></div>
+                <div id="album-carousel-caption" class="album-carousel-caption" hidden></div>
             </article>
         </div>
     </section>

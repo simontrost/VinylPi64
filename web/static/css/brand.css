@@ -328,7 +328,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
    nested surfaces. Keep actual dialogs, controls and artwork distinct. */
 .card.stats-share-dialog { box-shadow: var(--shadow); }
 
-/* Statistics: outlined listening overview; open rankings and charts. */
+/* Statistics: outlined listening overview; open rankings and charts without section rules. */
 .stats-content-layout .stats-minutes-card {
     background: transparent;
     border: 1px solid var(--border-strong);
@@ -338,7 +338,6 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .stats-content-layout .stats-share-panel {
     background: transparent;
     border: 0;
-    border-top: 1px solid var(--border-strong);
     border-radius: 0;
     padding-inline: 4px;
 }
@@ -405,6 +404,8 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
     box-shadow: none;
     padding-inline: 0;
 }
+/* The surrounding form group or accordion already supplies the divider. */
+.settings-card .credentials-card { border-bottom: 0; }
 .settings-card .display-fit-card { border-bottom: 0; padding-bottom: 0; }
 .settings-card .discogs-counts > div {
     background: transparent;

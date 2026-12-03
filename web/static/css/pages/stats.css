@@ -358,14 +358,14 @@
 
 .album-carousel {
     position: relative;
-    height: 280px;
+    height: 232px;
     margin-top: 4px;
     perspective: 900px;
 }
 
 .album-slide {
     position: absolute;
-    top: 47%;
+    top: 50%;
     left: 50%;
     width: 150px;
     height: 150px;
@@ -382,22 +382,21 @@
     box-shadow: 0 18px 38px rgba(0, 0, 0, 0.48);
 }
 
-.album-slide-title {
-    max-width: 190px;
-    margin: 10px 0 0 50%;
-    overflow: hidden;
-    transform: translateX(-50%);
+.album-carousel-caption {
+    width: 100%;
+    min-height: 36px;
+    margin: 0;
+    padding: 0 4px;
+    box-sizing: border-box;
     color: var(--muted);
-    font-size: 12px;
+    font-size: 13px;
+    line-height: 1.4;
     text-align: center;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    opacity: 0;
-    transition: opacity 500ms ease;
+    overflow-wrap: anywhere;
 }
 
-.album-slide.active .album-slide-title {
-    opacity: 1;
+.album-carousel-caption[hidden] {
+    display: none;
 }
 
 .album-slide.side {

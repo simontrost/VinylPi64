@@ -281,7 +281,7 @@ impl Poster {
             }
         }
     }
-    fn album_stack(&mut self, albums: &[Value], artwork: &[Option<RgbImage>], unit: &str) {
+    fn album_stack(&mut self, albums: &[Value], artwork: &[Option<RgbImage>]) {
         if albums.is_empty() {
             self.centered(830, "No album data available yet", 25., 0, MUTED);
             return;
@@ -306,14 +306,6 @@ impl Poster {
         }
         let title = self.fit(albums[0]["name"].as_str().unwrap_or("—"), 30., 1, 880);
         self.centered(1000, &title, 30., 1, WHITE);
-        let count = albums[0]["count"].as_i64().unwrap_or(0);
-        let label = match (unit, count) {
-            ("session", 1) => "session",
-            ("session", _) => "sessions",
-            (_, 1) => "listen",
-            _ => "listens",
-        };
-        self.centered(1042, &format!("#1 / {count} {label}"), 20., 2, self.accent);
     }
 }
 fn accent(scope: &str) -> [u8; 3] {
@@ -451,7 +443,6 @@ pub async fn render(
             usage_size -= 1.;
         }
         p.text(700, 492, &usage, usage_size, 1, WHITE);
-        p.text(700, 548, "USB audio activity", 19., 0, MUTED);
     } else {
         p.text(700, 455, "SOURCE", 20., 2, accent);
         p.text(
@@ -485,15 +476,7 @@ pub async fn render(
         }
     }))
     .await;
-    p.album_stack(
-        albums,
-        &artwork,
-        if scope == "vinyl" {
-            "session"
-        } else {
-            "listen"
-        },
-    );
+    p.album_stack(albums, &artwork);
     let artists = stats["top_artists"]
         .as_array()
         .map(Vec::as_slice)
