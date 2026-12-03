@@ -204,10 +204,8 @@ impl Engine {
                         break 'observation;
                     }
                     if let Some(mut t) = track {
-                        if runout_shown || self.status.borrow()["side_flip_prompt_active"] == true
-                        {
+                        if runout_shown || self.status.borrow()["side_flip_prompt_active"] == true {
                             runout_shown = false;
-                            last_generation = None;
                             self.clear_side_flip(s);
                         }
                         let threshold = if mode == Mode::Spotify {
@@ -477,7 +475,9 @@ impl Engine {
                                 s.display.show(Content::SideFlip(side.to_owned()));
                                 s.db.log(
                                     "INFO",
-                                    &format!("Run-out groove confirmed; turn record to side {side}"),
+                                    &format!(
+                                        "Run-out groove confirmed; turn record to side {side}"
+                                    ),
                                 );
                                 let mut v = self.status.borrow().clone();
                                 v["is_playing"] = json!(false);

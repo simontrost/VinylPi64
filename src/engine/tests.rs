@@ -59,12 +59,42 @@ fn turn_record_requires_confirmed_adjacent_side_and_sustained_failure() {
     let side = c.side_flip_target(Some(&final_track));
     assert_eq!(side.as_deref(), Some("B"));
     assert!(!runout_ready(&cfg, AudioState::Runout, 2, 20., None));
-    assert!(!runout_ready(&cfg, AudioState::Runout, 1, 20., side.as_deref()));
-    assert!(!runout_ready(&cfg, AudioState::Runout, 2, 14., side.as_deref()));
-    assert!(!runout_ready(&cfg, AudioState::Music, 2, 20., side.as_deref()));
-    assert!(runout_ready(&cfg, AudioState::Runout, 2, 15., side.as_deref()));
+    assert!(!runout_ready(
+        &cfg,
+        AudioState::Runout,
+        1,
+        20.,
+        side.as_deref()
+    ));
+    assert!(!runout_ready(
+        &cfg,
+        AudioState::Runout,
+        2,
+        14.,
+        side.as_deref()
+    ));
+    assert!(!runout_ready(
+        &cfg,
+        AudioState::Music,
+        2,
+        20.,
+        side.as_deref()
+    ));
+    assert!(runout_ready(
+        &cfg,
+        AudioState::Runout,
+        2,
+        15.,
+        side.as_deref()
+    ));
     cfg.behavior.runout_enabled = false;
-    assert!(!runout_ready(&cfg, AudioState::Runout, 2, 20., side.as_deref()));
+    assert!(!runout_ready(
+        &cfg,
+        AudioState::Runout,
+        2,
+        20.,
+        side.as_deref()
+    ));
 }
 
 #[test]
