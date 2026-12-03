@@ -5,12 +5,11 @@ use anyhow::{Context, Result};
 use fontdue::{Font, FontSettings};
 use image::{Rgb, RgbImage, imageops::FilterType};
 use serde_json::Value;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const W: u32 = 1080;
 const H: u32 = 1920;
 const INK: [u8; 3] = [13, 15, 22];
-const PANEL: [u8; 3] = [24, 26, 35];
 const SURFACE: [u8; 3] = [16, 18, 26];
 const BORDER: [u8; 3] = [62, 66, 83];
 const WHITE: [u8; 3] = [239, 240, 245];
@@ -23,11 +22,7 @@ struct Fonts {
 }
 fn load_font(root: &Path, candidates: &[&str]) -> Result<Font> {
     for path in candidates {
-        let p = if path.starts_with('/') {
-            Path::new(path).to_path_buf()
-        } else {
-            root.join(path)
-        };
+        let p = root.join(path);
         if let Ok(bytes) = std::fs::read(p)
             && let Ok(font) = Font::from_bytes(bytes, FontSettings::default())
         {
@@ -38,23 +33,46 @@ fn load_font(root: &Path, candidates: &[&str]) -> Result<Font> {
 }
 impl Fonts {
     fn new(root: &Path) -> Result<Self> {
+        // Keep the original sans-serif typography on Linux and use real
+        // sans-serif system fonts on Windows, never a pixel-font substitute.
+        let windows_fonts = std::env::var_os("WINDIR")
+            .or_else(|| std::env::var_os("SystemRoot"))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+            .join("Fonts");
         Ok(Self {
             normal: load_font(
                 root,
                 &[
                     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
                     "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
-                    "assets/fonts/Pixel Millennium.ttf",
+                    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+                    "/System/Library/Fonts/Supplemental/Arial.ttf",
                 ],
-            )?,
+            )
+            .or_else(|_| {
+                load_font(
+                    &windows_fonts,
+                    &["DejaVuSans.ttf", "arial.ttf", "segoeui.ttf"],
+                )
+            })
+            .context("No regular sans-serif font found for Spin Report")?,
             bold: load_font(
                 root,
                 &[
                     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
                     "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
-                    "assets/fonts/Pixel Millennium.ttf",
+                    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+                    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
                 ],
-            )?,
+            )
+            .or_else(|_| {
+                load_font(
+                    &windows_fonts,
+                    &["DejaVuSans-Bold.ttf", "arialbd.ttf", "segoeuib.ttf"],
+                )
+            })
+            .context("No bold sans-serif font found for Spin Report")?,
             pixel: load_font(
                 root,
                 &[
@@ -82,39 +100,6 @@ impl Poster {
         for yy in y.max(0)..(y + h).min(H as i32) {
             for xx in x.max(0)..(x + w).min(W as i32) {
                 self.img.put_pixel(xx as u32, yy as u32, Rgb(c));
-            }
-        }
-    }
-    #[allow(clippy::too_many_arguments)]
-    fn rounded(
-        &mut self,
-        x: i32,
-        y: i32,
-        w: i32,
-        h: i32,
-        r: i32,
-        c: [u8; 3],
-        border: Option<[u8; 3]>,
-    ) {
-        let r = r.min(w / 2).min(h / 2);
-        for yy in y.max(0)..(y + h).min(H as i32) {
-            for xx in x.max(0)..(x + w).min(W as i32) {
-                let dx = (x + r - xx).max(0).max(xx - (x + w - r - 1));
-                let dy = (y + r - yy).max(0).max(yy - (y + h - r - 1));
-                if dx * dx + dy * dy > r * r {
-                    continue;
-                }
-                let edge = border.is_some()
-                    && (xx - x < 2
-                        || x + w - xx <= 2
-                        || yy - y < 2
-                        || y + h - yy <= 2
-                        || dx * dx + dy * dy > (r - 2) * (r - 2));
-                self.img.put_pixel(
-                    xx as u32,
-                    yy as u32,
-                    Rgb(if edge { border.unwrap_or(c) } else { c }),
-                );
             }
         }
     }
@@ -202,42 +187,133 @@ impl Poster {
             color,
         )
     }
-    fn panel(&mut self, x: i32, y: i32, w: i32, h: i32) {
-        self.rounded(x, y, w, h, 28, PANEL, Some(BORDER));
+    fn centered(&mut self, y: i32, text: &str, size: f32, variant: u8, color: [u8; 3]) {
+        self.text(
+            (W as i32 - self.width(text, size, variant)) / 2,
+            y,
+            text,
+            size,
+            variant,
+            color,
+        );
+    }
+    fn record_grooves(&mut self) {
+        // Anti-aliased concentric grooves, strongest near the upper right.
+        for y in 0..800 {
+            for x in 340..W {
+                let dx = x as f32 - 912.;
+                let dy = y as f32 - 235.;
+                let r = dx.hypot(dy);
+                if !(130.0..550.0).contains(&r) {
+                    continue;
+                }
+                let ring = (r / 10.).round() * 10.;
+                let line = (1.25 - (r - ring).abs()).clamp(0., 1.);
+                let fade =
+                    ((550. - r) / 100.).clamp(0., 1.) * ((650. - y as f32) / 240.).clamp(0., 1.);
+                let light = 0.65 + 0.35 * (dx / r).abs();
+                let strength = if ring as i32 % 40 == 0 { 44. } else { 31. };
+                let pixel = self.img.get_pixel_mut(x, y);
+                for channel in &mut pixel.0 {
+                    *channel = channel.saturating_add((strength * line * fade * light) as u8);
+                }
+            }
+        }
+        self.circle(912, 235, 57, BORDER, false);
+        self.circle(912, 235, 53, [27, 29, 38], false);
+        self.circle(912, 235, 8, self.accent, false);
     }
     fn ranked(&mut self, title: &str, items: &[Value], x: i32, y: i32, unit: &str) {
-        self.panel(x, y, 457, 556);
-        self.text(x + 26, y + 22, title, 27., 1, WHITE);
-        self.right(x + 427, y + 27, unit, 17., 2, self.accent);
-        for i in 0..5 {
-            let yy = y + 88 + i * 83;
-            self.rounded(x + 18, yy, 421, 73, 14, SURFACE, None);
-            self.text(
-                x + 29,
-                yy + 22,
-                &format!("{:02}", i + 1),
-                19.,
-                1,
-                self.accent,
-            );
-            let item = items.get(i as usize);
-            let name = item.and_then(|v| v["name"].as_str()).unwrap_or("—");
-            let count = item
-                .and_then(|v| v["count"].as_i64())
-                .map(|v| v.to_string())
-                .unwrap_or_else(|| "—".to_owned());
-            let label = self.fit(name, 20., 1, 285);
-            self.text(x + 69, yy + 22, &label, 20., 1, WHITE);
-            self.right(x + 424, yy + 18, &count, 27., 1, self.accent);
+        let right = x + 444;
+        self.text(x, y, title, 30., 1, WHITE);
+        self.right(right, y + 9, unit, 17., 2, MUTED);
+        self.rect(x, y + 57, 444, 2, BORDER);
+        for (i, item) in items.iter().take(5).enumerate() {
+            let yy = y + 73 + i as i32 * 76;
+            let count = item["count"].as_i64().unwrap_or(0).to_string();
+            let name = item["name"].as_str().unwrap_or("—");
+            let available = 444 - 48 - self.width(&count, 25., 1) - 16;
+            let label = self.fit(name, 23., 1, available);
+            self.text(x, yy + 13, &format!("{:02}", i + 1), 19., 2, self.accent);
+            self.text(x + 48, yy + 10, &label, 23., 1, WHITE);
+            self.right(right, yy + 9, &count, 25., 1, self.accent);
+            if i + 1 < items.len().min(5) {
+                self.rect(x, yy + 63, 444, 1, BORDER);
+            }
+        }
+        if items.is_empty() {
+            self.text(x, y + 90, "No data yet", 23., 0, MUTED);
         }
     }
-    fn placeholder_cover(&mut self, x: i32, y: i32) {
-        self.rounded(x, y, 160, 160, 11, [37, 39, 49], None);
-        self.circle(x + 80, y + 80, 66, SURFACE, false);
-        for radius in (18..66).step_by(11) {
-            self.circle(x + 80, y + 80, radius, BORDER, true)
+    fn album_cover(&mut self, image: Option<&RgbImage>, cx: i32, cy: i32, size: i32, shade: f32) {
+        let x = cx - size / 2;
+        let y = cy - size / 2;
+        let resized = image.map(|img| {
+            image::imageops::resize(img, size as u32, size as u32, FilterType::Lanczos3)
+        });
+        let radius = 16_i32.min(size / 2);
+        // Round only the artwork itself, not its surrounding layout. Draw the
+        // outer covers first so the leading album is never obscured.
+        for yy in 0..size {
+            for xx in 0..size {
+                let dx = (radius - xx).max(0).max(xx - (size - radius - 1));
+                let dy = (radius - yy).max(0).max(yy - (size - radius - 1));
+                if dx * dx + dy * dy > radius * radius {
+                    continue;
+                }
+                let color = if let Some(img) = &resized {
+                    img.get_pixel(xx as u32, yy as u32).0
+                } else {
+                    let r = (xx as f32 - size as f32 / 2.).hypot(yy as f32 - size as f32 / 2.);
+                    if r < size as f32 * 0.10 {
+                        self.accent
+                    } else if r < size as f32 * 0.39 && (r % 9.) < 1.6 {
+                        BORDER
+                    } else if r < size as f32 * 0.40 {
+                        SURFACE
+                    } else {
+                        [37, 39, 49]
+                    }
+                };
+                let color = color.map(|v| (v as f32 * shade) as u8);
+                self.img
+                    .put_pixel((x + xx) as u32, (y + yy) as u32, Rgb(color));
+            }
         }
-        self.circle(x + 80, y + 80, 26, self.accent, false);
+    }
+    fn album_stack(&mut self, albums: &[Value], artwork: &[Option<RgbImage>], unit: &str) {
+        if albums.is_empty() {
+            self.centered(830, "No album data available yet", 25., 0, MUTED);
+            return;
+        }
+        // Spatial order: 4, 2, 1, 3, 5; painter order is back to front.
+        for (rank, cx, cy, size, shade) in [
+            (3, 173, 850, 210, 0.50),
+            (4, 907, 850, 210, 0.50),
+            (1, 328, 830, 268, 0.72),
+            (2, 752, 830, 268, 0.72),
+            (0, 540, 811, 342, 1.0),
+        ] {
+            if rank < albums.len() {
+                self.album_cover(
+                    artwork.get(rank).and_then(Option::as_ref),
+                    cx,
+                    cy,
+                    size,
+                    shade,
+                );
+            }
+        }
+        let title = self.fit(albums[0]["name"].as_str().unwrap_or("—"), 30., 1, 880);
+        self.centered(1000, &title, 30., 1, WHITE);
+        let count = albums[0]["count"].as_i64().unwrap_or(0);
+        let label = match (unit, count) {
+            ("session", 1) => "session",
+            ("session", _) => "sessions",
+            (_, 1) => "listen",
+            _ => "listens",
+        };
+        self.centered(1042, &format!("#1 / {count} {label}"), 20., 2, self.accent);
     }
 }
 fn accent(scope: &str) -> [u8; 3] {
@@ -298,7 +374,7 @@ async fn cover(client: &reqwest::Client, url: &str) -> Option<RgbImage> {
         return None;
     }
     let img = image::load_from_memory(&bytes).ok()?;
-    Some(img.resize_to_fill(160, 160, FilterType::Lanczos3).to_rgb8())
+    Some(img.resize_to_fill(342, 342, FilterType::Lanczos3).to_rgb8())
 }
 
 pub async fn render(app: &App, scope: &str, year: Option<i32>) -> Result<Vec<u8>> {
@@ -315,151 +391,124 @@ pub async fn render(app: &App, scope: &str, year: Option<i32>) -> Result<Vec<u8>
         }))
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
-    // The subtle record engraving in the top right mirrors the legacy image.
-    for radius in (130..550).step_by(10) {
-        p.circle(
-            912,
-            235,
-            radius,
-            if radius % 40 == 0 {
-                [40, 43, 54]
-            } else {
-                [30, 32, 42]
-            },
-            true,
-        );
-    }
-    p.circle(912, 235, 57, BORDER, false);
-    p.circle(912, 235, 53, [27, 29, 38], false);
-    p.circle(912, 235, 8, accent, false);
+    p.record_grooves();
     p.rect(72, 41, 936, 5, accent);
     p.text(72, 68, "VINYLPI64", 22., 2, accent);
     p.right(1008, 70, "LISTENING STATS", 17., 2, MUTED);
     p.rect(72, 119, 936, 2, BORDER);
-    p.text(72, 144, "Spin Report", 76., 1, WHITE);
+    p.text(72, 145, "Spin Report", 84., 1, WHITE);
     p.text(
         76,
-        263,
+        268,
         &year.map_or("ALL TIME".to_owned(), |y| y.to_string()),
         26.,
         2,
         MUTED,
     );
-    let pill = scope.to_ascii_uppercase();
-    let pw = p.width(&pill, 23., 1);
-    p.rounded(73, 325, 54 + pw, 55, 15, accent, None);
-    p.text(95, 337, &pill, 23., 1, INK);
-    // Profile integration intentionally omitted during backend migration.
+    p.text(76, 313, &scope.to_ascii_uppercase(), 24., 2, accent);
 
-    p.panel(72, 409, 936, 280);
-    p.text(105, 447, "TOTAL LISTENING TIME", 21., 2, accent);
+    p.text(76, 392, "TOTAL LISTENING TIME", 23., 2, accent);
     let minutes = stats["total_minutes_listened"]
         .as_i64()
         .unwrap_or(0)
         .to_string();
-    let digits = p.fit(&minutes, if minutes.len() > 6 { 90. } else { 116. }, 1, 520);
-    p.text(
-        98,
-        483,
-        &digits,
-        if minutes.len() > 6 { 90. } else { 116. },
-        1,
-        WHITE,
-    );
-    p.text(106, 615, "minutes listened", 28., 0, MUTED);
-    p.rect(652, 453, 2, 194, BORDER);
+    // Shrink exceptionally long counters, but never truncate the number.
+    let mut size = 136.;
+    while p.width(&minutes, size, 1) > 550 && size > 24. {
+        size -= 2.;
+    }
+    p.text(68, 420 + (136. - size) as i32, &minutes, size, 1, WHITE);
+    p.text(76, 565, "minutes listened", 29., 0, MUTED);
+    p.rect(670, 452, 1, 140, BORDER);
     if scope == "vinyl" {
-        p.text(689, 490, "PICKUP USAGE", 19., 2, accent);
-        p.text(
-            689,
-            540,
-            &duration(stats["pickup_usage_seconds"].as_f64().unwrap_or(0.)),
-            30.,
-            1,
-            WHITE,
-        );
-        p.text(689, 598, "USB audio activity", 19., 0, MUTED);
+        p.text(700, 455, "PICKUP USAGE", 20., 2, accent);
+        let usage = duration(stats["pickup_usage_seconds"].as_f64().unwrap_or(0.));
+        let mut usage_size = 32.;
+        while p.width(&usage, usage_size, 1) > 308 && usage_size > 14. {
+            usage_size -= 1.;
+        }
+        p.text(700, 492, &usage, usage_size, 1, WHITE);
+        p.text(700, 548, "USB audio activity", 19., 0, MUTED);
     } else {
-        p.text(689, 490, "SOURCE", 19., 2, accent);
+        p.text(700, 455, "SOURCE", 20., 2, accent);
         p.text(
-            689,
-            540,
+            700,
+            492,
             if scope == "spotify" {
                 "Spotify"
             } else {
                 "Vinyl + Spotify"
             },
-            27.,
+            29.,
             1,
             WHITE,
         );
-        p.text(689, 598, "Listening history", 19., 0, MUTED);
+        p.text(700, 548, "Listening history", 19., 0, MUTED);
     }
-    p.panel(72, 712, 936, 314);
-    p.text(100, 738, "IN ROTATION", 23., 1, WHITE);
-    p.right(979, 743, "TOP ALBUM ART", 17., 2, accent);
-    let albums = stats["top_album_covers"]
+
+    let albums = stats["top_albums"]
         .as_array()
-        .cloned()
+        .map(Vec::as_slice)
         .unwrap_or_default();
-    let mut artwork = Vec::new();
-    // An old URL may be stale even if the DB has a non-empty cover_url. Try
-    // the next albums in the ranked list rather than drawing a broken image.
-    for entry in albums.iter().take(10) {
-        if artwork.len() == 3 {
-            break;
+    // Keep the actual top five ranks even when one artwork URL is missing or
+    // stale. Parallel requests bound the wait to one cover timeout, not five.
+    let artwork = futures_util::future::join_all(albums.iter().take(5).map(|entry| {
+        let client = &cover_client;
+        async move {
+            match entry["cover_url"].as_str() {
+                Some(url) => cover(client, url).await,
+                None => None,
+            }
         }
-        if let Some(url) = entry["cover_url"].as_str()
-            && let Some(img) = cover(&cover_client, url).await
-        {
-            artwork.push((entry["name"].as_str().unwrap_or("—").to_owned(), img));
-        }
-    }
-    for (i, x) in [94, 398, 702].iter().enumerate() {
-        p.rounded(*x, 787, 284, 215, 17, SURFACE, Some([44, 48, 61]));
-        p.placeholder_cover(*x + 62, 796);
-        let name = if let Some((name, img)) = artwork.get(i) {
-            image::imageops::overlay(&mut p.img, img, (*x + 62) as i64, 796);
-            name.as_str()
+    }))
+    .await;
+    p.album_stack(
+        albums,
+        &artwork,
+        if scope == "vinyl" {
+            "session"
         } else {
-            "—"
-        };
-        let title = p.fit(name, 18., 1, 245);
-        let tx = *x + (284 - p.width(&title, 18., 1)) / 2;
-        p.text(tx, 962, &title, 18., 1, WHITE);
-    }
-    let artists = stats["top_artists"].as_array().cloned().unwrap_or_default();
-    let albums = stats["top_albums"].as_array().cloned().unwrap_or_default();
-    p.ranked("Top 5 artists", &artists, 72, 1052, "PLAYS");
-    let unit = if scope == "vinyl" {
-        "SESSIONS"
-    } else {
-        "LISTENS"
-    };
-    p.ranked("Top 5 albums", &albums, 551, 1052, unit);
-    p.panel(72, 1632, 936, 216);
-    p.text(100, 1654, "TOP GENRES", 26., 1, WHITE);
-    p.right(979, 1660, "PLAYS", 17., 2, accent);
-    let genres = stats["top_genres"].as_array().cloned().unwrap_or_default();
+            "listen"
+        },
+    );
+    let artists = stats["top_artists"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    p.ranked("Top 5 artists", artists, 72, 1128, "PLAYS");
+    p.ranked(
+        "Top 5 albums",
+        albums,
+        564,
+        1128,
+        if scope == "vinyl" {
+            "SESSIONS"
+        } else {
+            "LISTENS"
+        },
+    );
+
+    p.rect(72, 1612, 936, 2, BORDER);
+    p.text(72, 1637, "Top genres", 30., 1, WHITE);
+    p.right(1008, 1646, "PLAYS", 17., 2, MUTED);
+    let genres = stats["top_genres"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     if genres.is_empty() {
-        p.text(104, 1733, "No genre data available yet.", 23., 0, MUTED);
+        p.text(72, 1705, "No genre data available yet.", 23., 0, MUTED);
     }
     for (i, g) in genres.iter().take(5).enumerate() {
         let col = if i < 3 { 0 } else { 1 };
         let row = if col == 0 { i } else { i - 3 };
-        let x = if col == 0 { 103 } else { 559 };
-        let y = 1704 + row as i32 * 45;
-        p.text(x, y, &format!("{:02}", i + 1), 20., 1, accent);
-        let label = p.fit(g["name"].as_str().unwrap_or("Unknown"), 21., 1, 310);
-        p.text(x + 44, y, &label, 21., 1, WHITE);
-        p.right(
-            x + 413,
-            y,
-            &g["count"].as_i64().unwrap_or(0).to_string(),
-            21.,
-            1,
-            accent,
-        );
+        let x = if col == 0 { 72 } else { 564 };
+        let y = 1698 + row as i32 * 50;
+        let count = g["count"].as_i64().unwrap_or(0).to_string();
+        let available = 444 - 48 - p.width(&count, 23., 1) - 16;
+        p.text(x, y + 3, &format!("{:02}", i + 1), 19., 2, accent);
+        let label = p.fit(g["name"].as_str().unwrap_or("Unknown"), 23., 1, available);
+        p.text(x + 48, y, &label, 23., 1, WHITE);
+        p.right(x + 444, y, &count, 23., 1, accent);
     }
     p.rect(72, 1880, 936, 2, BORDER);
     p.text(74, 1889, "VINYLPI64", 17., 2, accent);
