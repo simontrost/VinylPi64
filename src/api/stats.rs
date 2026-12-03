@@ -44,10 +44,17 @@ pub(super) async fn stats(
     Query(q): Query<HashMap<String, String>>,
 ) -> ApiResult {
     let (scope, year) = filter(&q)?;
+    let account = account_filter(&q);
     let db = app.db.clone();
-    let v = tokio::task::spawn_blocking(move || db.stats(&scope, year))
-        .await
-        .map_err(anyhow::Error::from)??;
+    let v = tokio::task::spawn_blocking(move || {
+        if let Some(id) = account.as_deref() {
+            db.stats_for_account(&scope, year, Some(id))
+        } else {
+            db.stats(&scope, year)
+        }
+    })
+    .await
+    .map_err(anyhow::Error::from)??;
     ok(v)
 }
 
@@ -141,5 +148,18 @@ pub(super) async fn stats_share_card(
     Query(q): Query<HashMap<String, String>>,
 ) -> ApiResult {
     let (scope, year) = filter(&q)?;
-    binary(crate::share::render(&app, &scope, year).await?, "image/png")
+    let account = account_filter(&q);
+    binary(
+        crate::share::render(&app, &scope, year, account.as_deref()).await?,
+        "image/png",
+    )
+}
+
+fn account_filter(q: &HashMap<String, String>) -> Option<String> {
+    q.get("account_id").filter(|s| !s.is_empty()).cloned()
+}
+
+pub(super) async fn stats_accounts(State(app): State<Arc<App>>) -> ApiResult {
+    let accounts = app.db.query("SELECT account_id,display_name,refresh_token IS NOT NULL AS connected FROM spotify_accounts ORDER BY connected_at,account_id", [])?;
+    ok(json!({"accounts":accounts}))
 }

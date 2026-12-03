@@ -156,6 +156,11 @@ impl Engine {
                     if mode != Mode::Off {
                         let mut status = self.status.borrow().clone();
                         status["error"] = json!(e.to_string());
+                        if mode == Mode::Spotify {
+                            status["is_playing"] = json!(false);
+                            status["progress_ms"] = Value::Null;
+                            status["playback_observed_at"] = Value::Null;
+                        }
                         self.status.send_replace(status);
                     }
                     confirmation.failure();
@@ -203,6 +208,18 @@ impl Engine {
                         }
                         break 'observation;
                     }
+                    // Paused Spotify tracks carry useful position metadata, but must
+                    // follow the existing inactivity path (no play counting).
+                    let (paused, track) = match track {
+                        Some(t)
+                            if mode == Mode::Spotify
+                                && t.extra.get("is_playing").and_then(Value::as_bool)
+                                    == Some(false) =>
+                        {
+                            (Some(t), None)
+                        }
+                        track => (None, track),
+                    };
                     if let Some(mut t) = track {
                         if runout_shown || self.status.borrow()["side_flip_prompt_active"] == true {
                             runout_shown = false;
@@ -273,11 +290,12 @@ impl Engine {
                                     && delta >= 0
                                     && (delta as f64 / 1000. - elapsed).abs() <= 3.
                                     && delta <= 15000
-                                    && let Err(e) = s.db.seconds(
+                                    && let Err(e) = s.db.account_seconds(
                                         mode,
                                         Some(&t.key(mode)),
                                         delta as f64 / 1000.,
                                         false,
+                                        t.extra.get("spotify_account_id").and_then(Value::as_str),
                                     )
                                 {
                                     s.db.log("ERROR", &e.to_string());
@@ -393,6 +411,9 @@ impl Engine {
                         });
                         v["source"] = json!(mode);
                         v["is_playing"] = json!(true);
+                        if mode == Mode::Spotify {
+                            v["playback_poll_ms"] = json!(cfg.spotify.poll_seconds * 1000.);
+                        }
                         v["updated_at"] = json!(chrono::Utc::now().timestamp_millis());
                         let previous = self.status.borrow().clone();
                         let keep_existing_color = previous["source"] == json!(mode)
@@ -732,6 +753,25 @@ impl Engine {
                             display_fallback = true;
                         } else {
                             let mut v = self.status.borrow().clone();
+                            if mode == Mode::Spotify {
+                                if let Some(t) = paused {
+                                    let previous = v;
+                                    v = serde_json::to_value(&t).expect("Track serialization");
+                                    v["source"] = json!(mode);
+                                    v["recognition_source"] = json!("spotify");
+                                    v["bg_color"] = if previous["track_id"] == v["track_id"]
+                                        && previous["title"] == v["title"]
+                                    {
+                                        previous["bg_color"].clone()
+                                    } else {
+                                        json!([30, 30, 30])
+                                    };
+                                    v["playback_poll_ms"] = json!(cfg.spotify.poll_seconds * 1000.);
+                                } else {
+                                    v["progress_ms"] = Value::Null;
+                                    v["playback_observed_at"] = Value::Null;
+                                }
+                            }
                             v["is_playing"] = json!(false);
                             v["side_flip_prompt_active"] = json!(active_flip);
                             if active_flip {

@@ -377,8 +377,14 @@ async fn cover(client: &reqwest::Client, url: &str) -> Option<RgbImage> {
     Some(img.resize_to_fill(342, 342, FilterType::Lanczos3).to_rgb8())
 }
 
-pub async fn render(app: &App, scope: &str, year: Option<i32>) -> Result<Vec<u8>> {
-    let stats = app.db.stats(scope, year)?;
+pub async fn render(
+    app: &App,
+    scope: &str,
+    year: Option<i32>,
+    account: Option<&str>,
+) -> Result<Vec<u8>> {
+    let account = account.filter(|_| scope != "vinyl");
+    let stats = app.db.stats_for_account(scope, year, account)?;
     let accent = accent(scope);
     let mut p = Poster::new(&app.root, accent)?;
     let cover_client = reqwest::Client::builder()
@@ -405,7 +411,24 @@ pub async fn render(app: &App, scope: &str, year: Option<i32>) -> Result<Vec<u8>
         2,
         MUTED,
     );
-    p.text(76, 313, &scope.to_ascii_uppercase(), 24., 2, accent);
+    let source_label = if let Some(id) = account {
+        let name = app.db.query("SELECT COALESCE(NULLIF(display_name,''),account_id) name FROM spotify_accounts WHERE account_id=?", [id])?;
+        format!(
+            "{} / {}",
+            scope.to_ascii_uppercase(),
+            name.first()
+                .and_then(|v| v["name"].as_str())
+                .unwrap_or("ACCOUNT")
+        )
+    } else {
+        scope.to_ascii_uppercase()
+    };
+    let mut label_size = 24.;
+    while p.width(&source_label, label_size, 2) > 900 && label_size > 12. {
+        label_size -= 1.;
+    }
+    let source_label = p.fit(&source_label, label_size, 2, 900);
+    p.text(76, 313, &source_label, label_size, 2, accent);
 
     p.text(76, 392, "TOTAL LISTENING TIME", 23., 2, accent);
     let minutes = stats["total_minutes_listened"]

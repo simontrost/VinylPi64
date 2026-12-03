@@ -115,6 +115,18 @@ function updateSourceUI(data = {}) {
     });
 
     renderSpotifyConnection(data.spotify || {});
+    const accounts = data.spotify?.accounts || [];
+    const picker = document.getElementById("spotify-account-select");
+    document.getElementById("spotify-account-row")?.classList.toggle("hidden", vinylPiSourceMode !== "spotify" || accounts.length < 2);
+    if (picker) {
+        const signature = JSON.stringify(accounts.map(a => [a.account_id, a.display_name, a.spotify_user_id]));
+        if (picker.dataset.accounts !== signature) {
+            picker.replaceChildren(...accounts.map(a => new Option(a.display_name || a.spotify_user_id || a.account_id, a.account_id)));
+            picker.dataset.accounts = signature;
+        }
+        picker.value = data.spotify?.active_account_id || "";
+        picker.disabled = vinylPiSourceChanging;
+    }
 
     const infoLabel = document.querySelector(".track-info-label");
     if (infoLabel) infoLabel.textContent = vinylPiSourceMode === "spotify" ? "Spotify Info" : "Shazam Info";
@@ -194,6 +206,28 @@ async function setSourceMode(mode) {
     }
 }
 
+async function selectSpotifyAccount(id) {
+    if (vinylPiSourceChanging || !id) return;
+    vinylPiSourceChanging = true;
+    ++vinylPiSourceRequestId;
+    const picker = document.getElementById("spotify-account-select");
+    if (picker) picker.disabled = true;
+    try {
+        const response = await fetch("/api/spotify/select", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({account_id: id})});
+        const data = await response.json();
+        if (!response.ok || !data.ok) throw new Error(data.error || "Could not switch Spotify account");
+        updateSourceUI(data);
+        setSpotifyFeedback("");
+    } catch (error) {
+        setSpotifyFeedback(error.message, "error");
+    } finally {
+        vinylPiSourceChanging = false;
+        if (picker) picker.disabled = false;
+        await loadSourceStatus();
+        await loadStatus();
+    }
+}
+
 async function connectSpotify() {
     const button = document.getElementById("spotify-connect-button");
     if (button) button.disabled = true;
@@ -245,6 +279,7 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll("[data-source-mode]").forEach((button) => {
         button.addEventListener("click", () => setSourceMode(button.dataset.sourceMode));
     });
+    document.getElementById("spotify-account-select")?.addEventListener("change", event => selectSpotifyAccount(event.target.value));
     document.getElementById("spotify-connect-button")?.addEventListener("click", connectSpotify);
 
     consumeSpotifyCallbackMessage();

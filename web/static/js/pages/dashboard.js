@@ -60,17 +60,19 @@ function formatDuration(durationMs) {
 
 function getTrackKey(track = CURRENT_TRACK) {
     const trackId = String(track.trackId || track.track_id || "").trim();
-    if (trackId) return `id:${trackId}`;
+    const source = track.source || "vinyl";
+    if (trackId) return `${source}:id:${trackId}`;
 
     const artist = String(track.artist || "").trim().toLocaleLowerCase();
     const title = String(track.title || "").trim().toLocaleLowerCase();
-    return artist || title ? `text:${artist}|${title}` : "";
+    return artist || title ? `${source}:text:${artist}|${title}` : "";
 }
 
 function resetTrackDependentUI() {
     lyricsAbortController?.abort();
     lyricsAbortController = null;
     setLyricsLoading(false);
+    clearSyncedLyrics();
 
     trackInfoAbortController?.abort();
     trackInfoAbortController = null;
@@ -151,6 +153,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const collapsed = box.classList.toggle("collapsed");
         card?.classList.toggle("expanded", !collapsed);
         setLyricsToggleState(collapsed);
+        updateSyncedLyrics(playbackPosition(playbackAnchor), true);
     });
 
     document.addEventListener("keydown", (event) => {

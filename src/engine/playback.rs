@@ -22,8 +22,23 @@ impl ConfirmationCheckpoint {
             Mode::Off => "recognition_checkpoint_off_v1",
         }
     }
+    fn storage_key(db: &Db, mode: Mode) -> Result<String> {
+        if mode == Mode::Spotify {
+            let id = db.query(
+                "SELECT value FROM meta WHERE key='spotify_active_account'",
+                [],
+            )?;
+            if let Some(id) = id.first().and_then(|r| r["value"].as_str()) {
+                return Ok(format!("{}:{}", Self::key(mode), id));
+            }
+        }
+        Ok(Self::key(mode).to_owned())
+    }
     pub(super) fn load(db: &Db, mode: Mode) -> Result<Option<Self>> {
-        let rows = db.query("SELECT value FROM meta WHERE key=?", [Self::key(mode)])?;
+        let rows = db.query(
+            "SELECT value FROM meta WHERE key=?",
+            [Self::storage_key(db, mode)?],
+        )?;
         rows.first()
             .and_then(|r| r["value"].as_str())
             .map(serde_json::from_str::<Self>)
@@ -42,8 +57,9 @@ impl ConfirmationCheckpoint {
             track: track.clone(),
             state: state.clone(),
         })?;
+        let key = Self::storage_key(db, mode)?;
         db.with(|conn| {
-            conn.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [Self::key(mode), value.as_str()])?;
+            conn.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [key.as_str(), value.as_str()])?;
             Ok(())
         })
     }
@@ -127,6 +143,16 @@ impl PlaybackResume {
                     checkpoint: Some(checkpoint),
                 }));
             }
+        }
+        if mode == Mode::Spotify
+            && !db
+                .query(
+                    "SELECT value FROM meta WHERE key='spotify_active_account'",
+                    [],
+                )?
+                .is_empty()
+        {
+            return Ok(None);
         }
         let Some(status) = db.last_status(mode)? else {
             return Ok(None);

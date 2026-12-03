@@ -37,7 +37,7 @@ pub(super) async fn events(State(app): State<Arc<App>>) -> Response {
             Ok::<_, std::convert::Infallible>(
                 Event::default()
                     .event("status")
-                    .data(v.to_string())
+                    .data(super::playback::status_snapshot(v).to_string())
                     .retry(Duration::from_secs(2)),
             )
         });

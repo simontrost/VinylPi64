@@ -16,6 +16,8 @@ pub(super) async fn lyrics(
         .lyrics(
             q.get("artist").map(String::as_str).unwrap_or(""),
             q.get("title").map(String::as_str).unwrap_or(""),
+            q.get("album").map(String::as_str).unwrap_or(""),
+            q.get("duration_ms").and_then(|v| v.parse::<i64>().ok()),
         )
         .await
         .map_err(gateway)?)

@@ -41,10 +41,31 @@ pub(super) async fn spotify_callback(
     Ok(Redirect::to(&format!("{path}?spotify=connected")).into_response())
 }
 
-pub(super) async fn spotify_disconnect(State(app): State<Arc<App>>) -> ApiResult {
-    if app.engine.get_mode() == Mode::Spotify {
-        app.engine.set_mode(Mode::Off).await?;
-    }
-    app.spotify.disconnect().await?;
+#[derive(serde::Deserialize)]
+pub(super) struct AccountInput {
+    account_id: String,
+}
+
+pub(super) async fn spotify_select(
+    State(app): State<Arc<App>>,
+    request: axum::extract::Request,
+) -> ApiResult {
+    let body: AccountInput = super::request::parse_body(request).await?;
+    app.engine
+        .change_spotify_account(body.account_id, false)
+        .await?;
+    ok(app.source()?)
+}
+
+pub(super) async fn spotify_disconnect(
+    State(app): State<Arc<App>>,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult {
+    let id = q
+        .get("account_id")
+        .cloned()
+        .or(app.spotify.active_account()?)
+        .context("Spotify is not connected")?;
+    app.engine.change_spotify_account(id, true).await?;
     ok(app.spotify.status()?)
 }

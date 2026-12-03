@@ -290,7 +290,8 @@
         title TEXT,
         album TEXT,
         recognition_source TEXT,
-        cover_url TEXT
+        cover_url TEXT,
+        spotify_account_id TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_playback_events_year_time ON playback_events(source, occurred_at DESC);
     CREATE INDEX IF NOT EXISTS idx_yearly_plays_year ON yearly_plays(source, year, count DESC);

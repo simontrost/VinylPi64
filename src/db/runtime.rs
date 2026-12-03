@@ -37,6 +37,10 @@ impl Db {
             return Ok(None);
         }
         self.with(|c| {
+            if mode == Mode::Spotify && c.query_row("SELECT EXISTS(SELECT 1 FROM meta WHERE key='spotify_active_account')", [], |r| r.get::<_, bool>(0))? {
+                let saved: Option<String> = c.query_row("SELECT s.value FROM meta s JOIN meta a ON a.key='spotify_active_account' AND s.key='spotify_status:'||a.value", [], |r| r.get(0)).optional()?;
+                return saved.as_deref().map(serde_json::from_str::<Value>).transpose().map_err(Into::into);
+            }
             let json: Option<String> = c.query_row(
                 "SELECT status_json FROM source_status WHERE source=?",
                 [mode.as_str()], |r| r.get(0),
@@ -79,6 +83,9 @@ impl Db {
         })
     }
     pub fn save_status(&self, mode: Mode, v: &Value) -> Result<()> {
-        self.with(|c|{c.execute("INSERT INTO source_status(source,status_json) VALUES(?,?) ON CONFLICT(source) DO UPDATE SET status_json=excluded.status_json,updated_at=strftime('%s','now')",params![mode.as_str(),v.to_string()])?;Ok(())})
+        self.with(|c|{if mode == Mode::Spotify && let Some(id) = v["spotify_account_id"].as_str() {
+            c.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", params![format!("spotify_status:{id}"),v.to_string()])?;
+        }
+        c.execute("INSERT INTO source_status(source,status_json) VALUES(?,?) ON CONFLICT(source) DO UPDATE SET status_json=excluded.status_json,updated_at=strftime('%s','now')",params![mode.as_str(),v.to_string()])?;Ok(())})
     }
 }

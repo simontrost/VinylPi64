@@ -198,3 +198,27 @@
         width: 100%;
     }
 }
+
+.spotify-account-picker {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: .6rem;
+    margin: .4rem 0 .8rem;
+    font-size: .85rem;
+}
+.spotify-account-picker select { min-width: 0; max-width: 65%; }
+.spotify-account-picker.hidden, #stats-account-picker.hidden { display: none; }
+#stats-account-select { max-width: 12rem; }
+/* Keep the existing desktop header grid intact; the optional selector occupies
+   a separate, compact row, avoiding overlap on narrow/mobile screens. */
+.main-header.stats-header-with-scope #stats-account-picker:not(.hidden) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: end;
+}
+@media (max-width: 760px) {
+    .main-header.stats-header-with-scope #stats-account-picker:not(.hidden) {
+        grid-row: 3;
+    }
+}

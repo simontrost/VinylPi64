@@ -58,6 +58,7 @@ enum EngineEvent {
 }
 pub struct ModeCommand {
     mode: Mode,
+    account_change: Option<(String, bool)>,
     reply: oneshot::Sender<Result<()>>,
 }
 pub struct Engine {
@@ -102,7 +103,23 @@ impl Engine {
         );
         let (tx, rx) = oneshot::channel();
         self.commands
-            .send(ModeCommand { mode, reply: tx })
+            .send(ModeCommand {
+                mode,
+                account_change: None,
+                reply: tx,
+            })
+            .await
+            .context("Recognition engine stopped")?;
+        rx.await.context("Recognition engine stopped")?
+    }
+    pub async fn change_spotify_account(&self, id: String, disconnect: bool) -> Result<()> {
+        let (tx, rx) = oneshot::channel();
+        self.commands
+            .send(ModeCommand {
+                mode: self.get_mode(),
+                account_change: Some((id, disconnect)),
+                reply: tx,
+            })
             .await
             .context("Recognition engine stopped")?;
         rx.await.context("Recognition engine stopped")?
@@ -506,10 +523,34 @@ impl Engine {
                 }
                 EngineEvent::Command(command) => {
                     let Some(command) = command else { break };
-                    let changed = command.mode != mode;
-                    let result = self.change(command.mode, &s).await;
+                    let mut target = command.mode;
+                    let mut changed = target != mode;
+                    let result = if let Some((id, disconnect)) = command.account_change {
+                        target = mode;
+                        changed = false;
+                        match s.spotify.change_account(&id, disconnect).await {
+                            Ok(active_changed) if active_changed && mode == Mode::Spotify => {
+                                changed = true;
+                                if s.spotify.active_account().ok().flatten().is_none() {
+                                    target = Mode::Off;
+                                    self.change(target, &s).await
+                                } else {
+                                    self.waiting(
+                                        Mode::Spotify,
+                                        s.db.last_status(Mode::Spotify).ok().flatten(),
+                                    );
+                                    s.display.show(Content::Fallback(false));
+                                    Ok(())
+                                }
+                            }
+                            Ok(_) => Ok(()),
+                            Err(e) => Err(e),
+                        }
+                    } else {
+                        self.change(target, &s).await
+                    };
                     if result.is_ok() && changed {
-                        resume = match PlaybackResume::from_db(&s.db, command.mode) {
+                        resume = match PlaybackResume::from_db(&s.db, target) {
                             Ok(guard) => guard,
                             Err(e) => {
                                 s.db.log(
@@ -529,7 +570,7 @@ impl Engine {
                         failures = 0;
                         first_failed_capture = None;
                         fallback_since = None;
-                        manual = command.mode == Mode::Vinyl;
+                        manual = target == Mode::Vinyl;
                         display_fallback = true;
                         spotify_previous = None;
                         unavailable = 0;

@@ -103,3 +103,86 @@ fn prediction_confirmation_once() {
         2
     );
 }
+
+#[test]
+fn spotify_accounts_keep_separate_statistics_and_legacy_totals() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("db");
+    let legacy = Connection::open(&path).unwrap();
+    legacy
+        .execute_batch(include_str!("../../migrations/001_compatible.sql"))
+        .unwrap();
+    legacy.execute("INSERT INTO spotify_account(id,refresh_token,spotify_user_id,display_name) VALUES(1,'old-token','alice','Alice')", []).unwrap();
+    drop(legacy);
+    let db = Db::open(&path).unwrap();
+    assert_eq!(
+        db.query("SELECT account_id FROM spotify_accounts", [])
+            .unwrap()[0]["account_id"],
+        "alice"
+    );
+    let track = |id: Option<&str>| Track {
+        artist: "Artist".into(),
+        title: "Song".into(),
+        album: Some("Album".into()),
+        genre: Some("Rock".into()),
+        track_id: Some("shared-song".into()),
+        extra: id
+            .map(|id| serde_json::Map::from_iter([("spotify_account_id".into(), json!(id))]))
+            .unwrap_or_default(),
+        ..Default::default()
+    };
+    for (id, seconds) in [(None, 60.), (Some("alice"), 120.), (Some("bob"), 180.)] {
+        let t = track(id);
+        db.record_play(Mode::Spotify, &t, false).unwrap();
+        db.account_seconds(
+            Mode::Spotify,
+            Some(&t.key(Mode::Spotify)),
+            seconds,
+            false,
+            id,
+        )
+        .unwrap();
+    }
+    let vinyl = track(None);
+    db.record_play(Mode::Vinyl, &vinyl, true).unwrap();
+    db.seconds(Mode::Vinyl, Some(&vinyl.key(Mode::Vinyl)), 60., false)
+        .unwrap();
+    for (scope, account, plays, minutes) in [
+        ("spotify", Some("alice"), 1, 2),
+        ("spotify", Some("bob"), 1, 3),
+        ("spotify", None, 3, 6),
+        ("combined", Some("alice"), 2, 3),
+        ("vinyl", Some("bob"), 1, 1),
+    ] {
+        let stats = db.stats_for_account(scope, None, account).unwrap();
+        assert_eq!(stats["total_minutes_listened"], minutes);
+        assert_eq!(stats["top_songs"][0]["count"], plays);
+        assert_eq!(stats["top_artists"][0]["count"], plays);
+        assert_eq!(stats["top_albums"][0]["count"], plays);
+        assert_eq!(stats["top_genres"][0]["count"], plays);
+    }
+    // A disconnected account is not silently resurrected by migration.
+    db.with(|c| {
+        c.execute(
+            "UPDATE spotify_accounts SET refresh_token=NULL WHERE account_id='alice'",
+            [],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    drop(db);
+    let db = Db::open(&path).unwrap();
+    assert!(
+        db.query(
+            "SELECT refresh_token FROM spotify_accounts WHERE account_id='alice'",
+            []
+        )
+        .unwrap()[0]["refresh_token"]
+            .is_null()
+    );
+    assert_eq!(
+        db.stats_for_account("spotify", None, Some("alice"))
+            .unwrap()["total_minutes_listened"],
+        2
+    );
+}

@@ -5,7 +5,7 @@ use super::request::parse_body;
 use crate::model::Mode;
 use axum::extract::Request;
 use axum::extract::State;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::sync::Arc;
 
 #[derive(serde::Deserialize)]
@@ -13,8 +13,13 @@ struct ModeInput {
     mode: Mode,
 }
 
+pub(super) fn status_snapshot(mut status: Value) -> Value {
+    status["server_time_ms"] = json!(chrono::Utc::now().timestamp_millis());
+    status
+}
+
 pub(super) async fn status(State(app): State<Arc<App>>) -> ApiResult {
-    ok(app.engine.status.borrow().clone())
+    ok(status_snapshot(app.engine.status.borrow().clone()))
 }
 
 pub(super) async fn source_get(State(app): State<Arc<App>>) -> ApiResult {

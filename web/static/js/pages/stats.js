@@ -117,8 +117,8 @@ function clearShareAsset() {
     shareAsset = { blob: null, file: null, url: null };
 }
 
-async function fetchShareAsset(scope, year = "all") {
-    const response = await fetch(`/api/stats/share-card?scope=${encodeURIComponent(scope)}&year=${encodeURIComponent(year)}`, { cache: "no-store" });
+async function fetchShareAsset(scope, year = "all", account = "") {
+    const response = await fetch(`/api/stats/share-card?scope=${encodeURIComponent(scope)}&year=${encodeURIComponent(year)}${account ? `&account_id=${encodeURIComponent(account)}` : ""}`, { cache: "no-store" });
     if (!response.ok) {
         throw new Error(`Share card request failed: ${response.status}`);
     }
@@ -207,7 +207,7 @@ async function showSharePreview() {
         // Snapshot the active tab before the request; never silently export Vinyl.
         const scope = typeof vinylPiStatsScope === "string" ? vinylPiStatsScope : "vinyl";
         const year = typeof vinylPiStatsYear === "string" ? vinylPiStatsYear : "all";
-        const asset = await fetchShareAsset(scope, year);
+        const asset = await fetchShareAsset(scope, year, typeof statsAccountId === "function" ? statsAccountId() : "");
         const image = document.getElementById("stats-share-image");
         if (image) {
             image.src = asset.url;

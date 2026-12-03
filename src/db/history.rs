@@ -71,7 +71,7 @@ impl Db {
                 }
                 id
             } else {
-                tx.execute("INSERT INTO playback_events(source,event_type,occurred_at,song_key,artist,title,album,recognition_source,cover_url) VALUES(?,'play',?,?,?,?,?,?,?)",params![source,now,key,t.artist,t.title,t.album,if predicted { "predicted" } else if mode==Mode::Vinyl { "shazam" } else { "spotify" },t.cover_url])?;
+                tx.execute("INSERT INTO playback_events(source,event_type,occurred_at,song_key,artist,title,album,recognition_source,cover_url,spotify_account_id) VALUES(?,'play',?,?,?,?,?,?,?,?)",params![source,now,key,t.artist,t.title,t.album,if predicted { "predicted" } else if mode==Mode::Vinyl { "shazam" } else { "spotify" },t.cover_url,if mode==Mode::Spotify { t.extra.get("spotify_account_id").and_then(Value::as_str) } else { None }])?;
                 tx.last_insert_rowid()
             };
             if (new_album || mode==Mode::Spotify) && let Some(a)=&t.album {

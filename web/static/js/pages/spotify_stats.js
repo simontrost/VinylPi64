@@ -2,6 +2,9 @@
 
 let vinylPiStatsScope = "vinyl";
 let vinylPiStatsYear = "all";
+let vinylPiStatsAccount = "";
+function statsAccountId() { return vinylPiStatsScope === "vinyl" ? "" : vinylPiStatsAccount; }
+function statsAccountQuery(id = statsAccountId()) { return id ? `&account_id=${encodeURIComponent(id)}` : ""; }
 let vinylPiStatsRequestId = 0;
 let vinylPiStatsController = null;
 // Keep already rendered scopes in memory while this page is open. Values are
@@ -40,13 +43,20 @@ function updateStatsScopeUI() {
     const recentLink = document.getElementById("stats-recent-link");
     if (recentLink) recentLink.href = `/recent.html?scope=${encodeURIComponent(vinylPiStatsScope)}`;
 
+    const picker = document.getElementById("stats-account-select");
+    document.getElementById("stats-account-picker")?.classList.toggle("hidden", vinylPiStatsScope === "vinyl" || !picker || picker.options.length < 2);
+    // Library/history are global views and do not inherit an individual filter.
+    if (libraryLink) libraryLink.title = statsAccountId() ? "Search music library (all accounts)" : "Search music library";
+    if (recentLink) recentLink.title = statsAccountId() ? "Recently played songs (all accounts)" : "Recently played songs";
     const copy = statsScopeCopy(vinylPiStatsScope);
     const overview = document.getElementById("stats-overview-label");
-    if (overview) overview.textContent = copy.label || "Listening overview";
+    if (overview) overview.textContent = (copy.label || "Listening overview") + (statsAccountId() ? ` · ${picker?.selectedOptions[0]?.textContent || "Account"}` : "");
 
     const shareDescription = document.getElementById("stats-share-description");
     if (shareDescription) {
-        shareDescription.textContent = "Share your VinylPi listening statistics with friends.";
+        shareDescription.textContent = statsAccountId()
+            ? (vinylPiStatsScope === "combined" ? "Share this account’s Spotify statistics and shared Vinyl statistics." : "Share this account’s Spotify statistics.")
+            : "Share your VinylPi listening statistics with friends.";
     }
 
     const pickupUsageRow = document.getElementById("stats-pickup-usage-row");
@@ -123,22 +133,23 @@ function renderStats(data = {}) {
 async function loadStats() {
     const scope = vinylPiStatsScope;
     const year = vinylPiStatsYear;
+    const account = statsAccountId();
     const requestId = ++vinylPiStatsRequestId;
     vinylPiStatsController?.abort();
     const controller = new AbortController();
     vinylPiStatsController = controller;
     // Never display another tab's statistics under the newly selected tab.
     updateStatsScopeUI();
-    const cacheKey = `${scope}:${year}`;
+    const cacheKey = JSON.stringify([scope, year, account]);
     const cached = vinylPiStatsCache.get(cacheKey);
     renderStats(cached || {});
     try {
-        const response = await fetch(`/api/stats?scope=${encodeURIComponent(scope)}&year=${encodeURIComponent(year)}`, {
+        const response = await fetch(`/api/stats?scope=${encodeURIComponent(scope)}&year=${encodeURIComponent(year)}${statsAccountQuery(account)}`, {
             cache: "no-store", signal: controller.signal,
         });
         if (!response.ok) throw new Error(`Statistics request failed: ${response.status}`);
         const data = await response.json();
-        if (requestId !== vinylPiStatsRequestId || scope !== vinylPiStatsScope || year !== vinylPiStatsYear) return;
+        if (requestId !== vinylPiStatsRequestId || scope !== vinylPiStatsScope || year !== vinylPiStatsYear || account !== statsAccountId()) return;
         vinylPiStatsCache.set(cacheKey, data);
         // Chart.js and the album carousel are expensive on a Pi Zero. Avoid
         // rebuilding them when a background revalidation changed nothing.
@@ -186,6 +197,18 @@ document.addEventListener("DOMContentLoaded", () => {
                 yearPicker.value = selected;
             })
             .catch(error => console.warn('Could not load available statistics years:', error));
+    }
+    const accountPicker = document.getElementById("stats-account-select");
+    if (accountPicker) {
+        accountPicker.addEventListener("change", () => { vinylPiStatsAccount = accountPicker.value; loadStats(); });
+        fetch("/api/stats/accounts", {cache: "no-store"})
+            .then(r => r.ok ? r.json() : Promise.reject(r.status))
+            .then(data => {
+                accountPicker.replaceChildren(new Option("All accounts", ""));
+                for (const a of data.accounts || []) accountPicker.add(new Option((a.display_name || a.account_id) + (a.connected ? "" : " (disconnected)"), a.account_id));
+                accountPicker.value = vinylPiStatsAccount;
+                updateStatsScopeUI();
+            }).catch(error => console.warn("Could not load Spotify accounts:", error));
     }
     updateStatsScopeUI();
 });

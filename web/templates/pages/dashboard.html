@@ -4,17 +4,18 @@
 
 {% block page_styles %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/components/vinyl-loader.css') }}?v=20261022">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/dashboard.css') }}?v=20261123-recent">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/spotify.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/dashboard.css') }}?v=20261203-playback">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/spotify.css') }}?v=20261203-accounts1">
 {% endblock %}
 
 {% block page_scripts %}
     <script src="{{ url_for('static', filename='js/pages/dashboard/discogs.js') }}?v=20261201" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/dashboard/status.js') }}?v=20261201" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/dashboard/lyrics.js') }}?v=20261201" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/dashboard/status.js') }}?v=20261203" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/dashboard/playback.js') }}?v=20261203" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/dashboard/lyrics.js') }}?v=20261203" defer></script>
     <script src="{{ url_for('static', filename='js/pages/dashboard/track_info.js') }}?v=20261201" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/dashboard.js') }}?v=20261201-modules" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/spotify_dashboard.js') }}?v=20261028-source3" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/dashboard.js') }}?v=20261203-playback" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/spotify_dashboard.js') }}?v=20261203-accounts1" defer></script>
     <script src="{{ url_for('static', filename='js/pages/random_record.js') }}?v=20261008b" defer></script>
 {% endblock %}
 
@@ -70,6 +71,10 @@
                     </div>
                 </div>
 
+                <label id="spotify-account-row" class="spotify-account-picker hidden" for="spotify-account-select">
+                    <span>Spotify account</span>
+                    <select id="spotify-account-select" aria-label="Active Spotify account"></select>
+                </label>
                 <div id="spotify-connect-row" class="spotify-connect-row hidden">
                     <span id="spotify-connect-copy">Spotify is not connected yet.</span>
                     <button id="spotify-connect-button" type="button" class="spotify-connect-button">Connect Spotify</button>
@@ -79,6 +84,15 @@
                 <div id="song-artist" class="song-artist">–</div>
                 <div id="song-title" class="song-title">Loading...</div>
                 <div id="song-album" class="song-album"></div>
+                <div id="song-duration" class="song-duration hidden"></div>
+                <div id="song-playback-progress" class="song-playback-progress hidden">
+                    <span id="song-progress-elapsed">0:00</span>
+                    <div id="song-progress-track" class="song-progress-track" role="progressbar"
+                         aria-label="Track playback progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                        <div id="song-progress-fill" class="song-progress-fill"></div>
+                    </div>
+                    <span id="song-progress-total"></span>
+                </div>
                 <div id="song-genre" class="song-genre hidden"></div>
 
                 <div id="discogs-context" class="discogs-context hidden">

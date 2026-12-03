@@ -16,7 +16,6 @@ function renderSpotifySettings(status = {}) {
     const title = document.getElementById("spotifySettingsStatusTitle");
     const copy = document.getElementById("spotifySettingsStatusCopy");
     const connect = document.getElementById("spotifySettingsConnect");
-    const disconnect = document.getElementById("spotifySettingsDisconnect");
     const appStatus = document.getElementById("spotifySettingsAppStatus");
 
     dot?.classList.toggle("connected", connected);
@@ -32,7 +31,7 @@ function renderSpotifySettings(status = {}) {
 
     if (copy) {
         if (connected) {
-            copy.textContent = "Linked to this VinylPi device.";
+            copy.textContent = "Only the selected account is monitored.";
         } else if (configured) {
             copy.textContent = "Connect your Spotify account.";
         } else {
@@ -42,10 +41,31 @@ function renderSpotifySettings(status = {}) {
 
     if (connect) {
         connect.disabled = !configured;
-        connect.textContent = connected ? "Change account" : "Connect Spotify";
+        connect.textContent = connected ? "Connect another account" : "Connect Spotify";
         connect.dataset.connected = connected ? "true" : "false";
     }
-    if (disconnect) disconnect.disabled = !connected;
+    const list = document.getElementById("spotifySettingsAccounts");
+    if (list) {
+        list.replaceChildren();
+        for (const entry of status.accounts || []) {
+            const row = document.createElement("div");
+            row.className = "spotify-account-item";
+            const name = document.createElement("span");
+            const active = entry.account_id === status.active_account_id;
+            name.textContent = (entry.display_name || entry.spotify_user_id || entry.account_id) + (active ? " · Active" : "");
+            const activate = document.createElement("button");
+            activate.type = "button";
+            activate.textContent = active ? "Active" : "Activate";
+            activate.disabled = active;
+            activate.addEventListener("click", () => changeSpotifySettingsAccount(entry.account_id, false));
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.textContent = "Disconnect";
+            remove.addEventListener("click", () => changeSpotifySettingsAccount(entry.account_id, true));
+            row.append(name, activate, remove);
+            list.append(row);
+        }
+    }
 
     if (appStatus) {
         appStatus.textContent = configured ? "Configured" : "Not configured";
@@ -86,21 +106,19 @@ async function connectSpotifyFromSettings() {
     }
 }
 
-async function disconnectSpotifyFromSettings() {
-    if (!window.confirm("Disconnect Spotify from this device?")) return;
-    const button = document.getElementById("spotifySettingsDisconnect");
-    if (button) button.disabled = true;
-    setSpotifySettingsFeedback("Disconnecting Spotify…");
-
+async function changeSpotifySettingsAccount(id, disconnect) {
+    if (disconnect && !window.confirm("Disconnect this Spotify account? Listening statistics will be retained.")) return;
+    document.querySelectorAll("#spotifySettingsAccounts button, #spotifySettingsConnect").forEach(button => button.disabled = true);
     try {
-        const response = await fetch("/api/spotify/disconnect", { method: "POST" });
+        const response = await fetch(disconnect ? `/api/spotify/disconnect?account_id=${encodeURIComponent(id)}` : "/api/spotify/select", {
+            method: "POST",
+            ...(disconnect ? {} : {headers: {"Content-Type": "application/json"}, body: JSON.stringify({account_id: id})}),
+        });
         const data = await response.json();
-        if (!response.ok || !data.ok) throw new Error(data.error || "Could not disconnect Spotify");
-        setSpotifySettingsFeedback("Spotify disconnected from this device.");
-        renderSpotifySettings(data);
+        if (!response.ok || !data.ok) throw new Error(data.error || "Spotify account change failed");
+        setSpotifySettingsFeedback(disconnect ? "Spotify account disconnected." : "Active Spotify account changed.");
     } catch (error) {
-        console.error(error);
-        setSpotifySettingsFeedback(error.message || "Could not disconnect Spotify.", true);
+        setSpotifySettingsFeedback(error.message, true);
     } finally {
         await loadSpotifySettingsStatus();
     }
@@ -125,7 +143,6 @@ function consumeSpotifySettingsCallback() {
 
 document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("spotifySettingsConnect")?.addEventListener("click", connectSpotifyFromSettings);
-    document.getElementById("spotifySettingsDisconnect")?.addEventListener("click", disconnectSpotifyFromSettings);
     consumeSpotifySettingsCallback();
     loadSpotifySettingsStatus();
 });

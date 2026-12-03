@@ -76,6 +76,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/spotify/auth-url", get(spotify::spotify_auth_url))
         .route("/api/spotify/callback", get(spotify::spotify_callback))
         .route("/api/spotify/disconnect", post(spotify::spotify_disconnect))
+        .route("/api/spotify/select", post(spotify::spotify_select))
+        .route("/api/stats/accounts", get(stats::stats_accounts))
         .route("/api/discogs/status", get(discogs::discogs_status))
         .route("/api/discogs/connect", post(discogs::discogs_connect))
         .route("/api/discogs/sync", post(discogs::discogs_sync))

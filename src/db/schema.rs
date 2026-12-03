@@ -50,6 +50,8 @@ pub(super) fn initialize_schema(connection: &mut Connection) -> Result<()> {
          INSERT OR REPLACE INTO meta(key,value) VALUES('rust_schema_version','1');",
     )?;
 
+    tx.execute_batch(include_str!("../../migrations/002_spotify_accounts.sql"))?;
+
     // Historical aggregates have no event timestamps. Seed the annual
     // snapshot exactly once rather than fabricating individual play events.
     for (source, table, key, albums, count, usage) in [

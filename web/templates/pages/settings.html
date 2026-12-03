@@ -617,7 +617,7 @@
 
                 <section class="card settings-card" id="section-spotify">
                     <button class="settings-card-header" type="button" aria-expanded="false">
-                        <span class="settings-card-title"><h2>Spotify</h2><span>Connect your Spotify account</span></span>
+                        <span class="settings-card-title"><h2>Spotify</h2><span>Manage connected Spotify accounts</span></span>
                         <span class="chevron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"></path></svg></span>
                     </button>
                     <div class="settings-card-content">
@@ -626,17 +626,18 @@
                                 <span class="spotify-settings-status-dot" id="spotifySettingsStatusDot"></span>
                                 <div>
                                     <div class="spotify-settings-status-title" id="spotifySettingsStatusTitle">Loading Spotify status…</div>
-                                    <div class="spotify-settings-status-copy" id="spotifySettingsStatusCopy">One Spotify account is shared by this device.</div>
+                                    <div class="spotify-settings-status-copy" id="spotifySettingsStatusCopy">Select the Spotify account this device monitors.</div>
                                 </div>
                             </div>
                         </div>
 
                         <div class="form-group">
-                            <div class="group-title">Account</div>
+                            <div class="group-title">Accounts</div>
+                            <div id="spotifySettingsAccounts" class="spotify-account-list"></div>
                             <div class="spotify-settings-actions">
                                 <button type="button" class="btn-primary" id="spotifySettingsConnect">Connect Spotify</button>
-                                <button type="button" id="spotifySettingsDisconnect" disabled>Disconnect</button>
                             </div>
+                            <p class="form-hint">Use a different Spotify login to add another account, or the same login to renew its connection. Disconnecting retains listening statistics.</p>
                             <div id="spotifySettingsFeedback" class="form-hint" role="status" aria-live="polite"></div>
                         </div>
 

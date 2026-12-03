@@ -15,7 +15,7 @@ struct OAuthState {
 pub struct Spotify {
     client: reqwest::Client,
     db: Db,
-    token: Mutex<Option<(String, Instant)>>,
+    token: Mutex<HashMap<String, (String, Instant)>>,
     states: Mutex<HashMap<String, OAuthState>>,
 }
 fn env(k: &str) -> String {
@@ -26,17 +26,21 @@ impl Spotify {
         Self {
             client,
             db,
-            token: Mutex::new(None),
+            token: Mutex::new(HashMap::new()),
             states: Mutex::new(HashMap::new()),
         }
     }
     pub fn status(&self) -> Result<Value> {
-        let account=self.db.query("SELECT account_id,spotify_user_id,display_name,external_url,connected_at FROM spotify_account WHERE id=1",[])?.into_iter().next();
+        let accounts = self.db.query("SELECT account_id,spotify_user_id,display_name,external_url,connected_at FROM spotify_accounts WHERE refresh_token IS NOT NULL ORDER BY connected_at,account_id", [])?;
+        let active = self.active_account()?;
+        let account = accounts
+            .iter()
+            .find(|a| a["account_id"].as_str() == active.as_deref());
         let configured = !env("SPOTIFY_CLIENT_ID").is_empty()
             && !env("SPOTIFY_CLIENT_SECRET").is_empty()
             && !env("SPOTIFY_REDIRECT_URI").is_empty();
         Ok(
-            json!({"ok":true,"configured":configured,"connected":account.is_some(),"account":account,"redirect_uri":env("SPOTIFY_REDIRECT_URI"),"missing": (["SPOTIFY_CLIENT_ID","SPOTIFY_CLIENT_SECRET","SPOTIFY_REDIRECT_URI"].iter().filter(|k|env(k).is_empty()).collect::<Vec<_>>())}),
+            json!({"ok":true,"configured":configured,"connected":account.is_some(),"account":account,"accounts":accounts,"active_account_id":active,"redirect_uri":env("SPOTIFY_REDIRECT_URI"),"missing": (["SPOTIFY_CLIENT_ID","SPOTIFY_CLIENT_SECRET","SPOTIFY_REDIRECT_URI"].iter().filter(|k|env(k).is_empty()).collect::<Vec<_>>())}),
         )
     }
     pub async fn auth_url(&self, settings: bool, force: bool) -> Result<Value> {
@@ -68,7 +72,7 @@ impl Spotify {
             ("redirect_uri", redirect.clone()),
             (
                 "scope",
-                "user-read-currently-playing user-read-playback-state".into(),
+                "user-read-currently-playing user-read-playback-state user-read-private".into(),
             ),
             ("state", state),
             ("show_dialog", force.to_string()),
@@ -116,32 +120,42 @@ impl Spotify {
                 .bearer_auth(access),
         )
         .await?;
-        self.db.with(|c|{c.execute("INSERT INTO spotify_account(id,refresh_token,account_id,spotify_user_id,display_name,external_url) VALUES(1,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET refresh_token=excluded.refresh_token,account_id=excluded.account_id,spotify_user_id=excluded.spotify_user_id,display_name=excluded.display_name,external_url=excluded.external_url,updated_at=strftime('%s','now')",params![refresh,user["id"].as_str(),user["id"].as_str(),user["display_name"].as_str(),user["external_urls"]["spotify"].as_str()])?;Ok(())})?;
-        *self.token.lock().await = Some((
-            access.to_owned(),
-            Instant::now()
-                + Duration::from_secs(v["expires_in"].as_u64().unwrap_or(3600).saturating_sub(60)),
-        ));
+        let stable = user["account_id"].as_str().filter(|id| !id.is_empty());
+        let username = user["id"].as_str().filter(|id| !id.is_empty());
+        let identity = stable.or(username).context("Spotify account has no ID")?;
+        let mut tokens = self.token.lock().await;
+        let id = self.db.with(|c| {
+            let tx = c.transaction()?;
+            let existing: Option<String> = tx.query_row("SELECT account_id FROM spotify_accounts WHERE spotify_account_key=? OR (spotify_account_key IS NULL AND (spotify_user_id=? OR account_id=?)) ORDER BY spotify_account_key IS NULL LIMIT 1", params![stable,username,username], |r| r.get(0)).optional()?;
+            let id = existing.unwrap_or_else(|| identity.to_owned());
+            tx.execute("INSERT INTO spotify_accounts(account_id,refresh_token,spotify_account_key,spotify_user_id,display_name,external_url) VALUES(?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET refresh_token=excluded.refresh_token,spotify_account_key=COALESCE(excluded.spotify_account_key,spotify_accounts.spotify_account_key),spotify_user_id=COALESCE(excluded.spotify_user_id,spotify_accounts.spotify_user_id),display_name=excluded.display_name,external_url=excluded.external_url", params![id,refresh,stable,username,user["display_name"].as_str(),user["external_urls"]["spotify"].as_str()])?;
+            tx.execute("INSERT INTO meta(key,value) VALUES('spotify_active_account',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE NOT EXISTS(SELECT 1 FROM spotify_accounts WHERE account_id=meta.value AND refresh_token IS NOT NULL)", [&id])?;
+            tx.commit()?;
+            Ok(id)
+        })?;
+        tokens.insert(
+            id,
+            (
+                access.to_owned(),
+                Instant::now()
+                    + Duration::from_secs(
+                        v["expires_in"].as_u64().unwrap_or(3600).saturating_sub(60),
+                    ),
+            ),
+        );
         Ok((s.return_path, s.auto_enable))
     }
-    async fn access(&self) -> Result<String> {
+    pub fn active_account(&self) -> Result<Option<String>> {
+        self.db.with(|c| Ok(c.query_row("SELECT a.account_id FROM spotify_accounts a JOIN meta m ON m.key='spotify_active_account' AND m.value=a.account_id WHERE a.refresh_token IS NOT NULL", [], |r| r.get(0)).optional()?))
+    }
+    async fn access(&self, id: &str) -> Result<String> {
         let mut guard = self.token.lock().await;
-        if let Some((token, until)) = &*guard
+        if let Some((token, until)) = guard.get(id)
             && *until > Instant::now()
         {
             return Ok(token.clone());
-        };
-        let refresh = self
-            .db
-            .with(|c| {
-                Ok(c.query_row(
-                    "SELECT refresh_token FROM spotify_account WHERE id=1",
-                    [],
-                    |r| r.get::<_, String>(0),
-                )
-                .optional()?)
-            })?
-            .context("Spotify is not connected")?;
+        }
+        let refresh: String = self.db.with(|c| Ok(c.query_row("SELECT refresh_token FROM spotify_accounts WHERE account_id=? AND refresh_token IS NOT NULL", [id], |r| r.get(0)).optional()?))?.context("Spotify is not connected")?;
         let v = self
             .exchange(&[("grant_type", "refresh_token"), ("refresh_token", &refresh)])
             .await?;
@@ -150,27 +164,48 @@ impl Spotify {
             .context("Missing access token")?
             .to_owned();
         if let Some(refresh) = v["refresh_token"].as_str() {
-            self.db.with(|c|{c.execute("UPDATE spotify_account SET refresh_token=?,updated_at=strftime('%s','now') WHERE id=1",[refresh])?;Ok(())})?;
+            self.db.with(|c| { c.execute("UPDATE spotify_accounts SET refresh_token=? WHERE account_id=? AND refresh_token IS NOT NULL", params![refresh,id])?; Ok(()) })?;
         }
-        *guard = Some((
-            access.clone(),
-            Instant::now()
-                + Duration::from_secs(v["expires_in"].as_u64().unwrap_or(3600).saturating_sub(60)),
-        ));
+        guard.insert(
+            id.to_owned(),
+            (
+                access.clone(),
+                Instant::now()
+                    + Duration::from_secs(
+                        v["expires_in"].as_u64().unwrap_or(3600).saturating_sub(60),
+                    ),
+            ),
+        );
         Ok(access)
     }
-    pub async fn disconnect(&self) -> Result<()> {
-        let mut guard = self.token.lock().await;
+    // Called only by the recognition engine, which cancels the outstanding poll first.
+    pub async fn change_account(&self, id: &str, disconnect: bool) -> Result<bool> {
+        let mut tokens = self.token.lock().await;
+        let before = self.active_account()?;
         self.db.with(|c| {
-            c.execute("DELETE FROM spotify_account", [])?;
+            let tx = c.transaction()?;
+            let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM spotify_accounts WHERE account_id=? AND refresh_token IS NOT NULL)", [id], |r| r.get(0))?;
+            ensure!(exists, "Spotify account is not connected");
+            if disconnect {
+                tx.execute("UPDATE spotify_accounts SET refresh_token=NULL WHERE account_id=?", [id])?;
+                if before.as_deref() == Some(id) {
+                    tx.execute("DELETE FROM meta WHERE key='spotify_active_account'", [])?;
+                    tx.execute("INSERT INTO meta(key,value) SELECT 'spotify_active_account',account_id FROM spotify_accounts WHERE refresh_token IS NOT NULL ORDER BY connected_at,account_id LIMIT 1", [])?;
+                }
+            } else {
+                tx.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('spotify_active_account',?)", [id])?;
+            }
+            tx.commit()?;
             Ok(())
         })?;
-        *guard = None;
-        self.states.lock().await.clear();
-        Ok(())
+        if disconnect {
+            tokens.remove(id);
+        }
+        Ok(before != self.active_account()?)
     }
     pub async fn current(&self) -> Result<Option<Track>> {
-        let access = self.access().await?;
+        let id = self.active_account()?.context("Spotify is not connected")?;
+        let access = self.access(&id).await?;
         let response = self
             .client
             .get("https://api.spotify.com/v1/me/player/currently-playing")
@@ -181,7 +216,7 @@ impl Spotify {
             return Ok(None);
         };
         if response.status() == 401 {
-            *self.token.lock().await = None;
+            self.token.lock().await.remove(&id);
             anyhow::bail!("Spotify authorization expired; retrying refresh")
         };
         if response.status() == 429 {
@@ -195,7 +230,7 @@ impl Spotify {
             anyhow::bail!("Spotify rate limited; retry after {retry} seconds")
         };
         let v: Value = serde_json::from_slice(&net::bytes(response, 1024 * 1024).await?)?;
-        if v["is_playing"] != true || v["item"].is_null() {
+        if v["item"].is_null() || v["is_playing"].as_bool().is_none() {
             return Ok(None);
         };
         let t = &v["item"];
@@ -216,7 +251,43 @@ impl Spotify {
             duration_ms: t["duration_ms"].as_i64(),
             progress_ms: v["progress_ms"].as_i64(),
             spotify_url: text("/external_urls/spotify"),
+            extra: serde_json::Map::from_iter([
+                ("is_playing".to_owned(), v["is_playing"].clone()),
+                ("spotify_account_id".to_owned(), json!(id)),
+                (
+                    "playback_observed_at".to_owned(),
+                    json!(chrono::Utc::now().timestamp_millis()),
+                ),
+            ]),
             ..Default::default()
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn manual_account_selection_survives_disconnect_and_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let db = Db::open(&path).unwrap();
+        db.with(|c| {
+            c.execute_batch("INSERT INTO spotify_accounts(account_id,refresh_token) VALUES('a','token-a'),('b','token-b'); INSERT INTO meta(key,value) VALUES('spotify_active_account','a');")?;
+            Ok(())
+        }).unwrap();
+        let spotify = Spotify::new(reqwest::Client::new(), db.clone());
+        assert_eq!(spotify.active_account().unwrap().as_deref(), Some("a"));
+        assert!(spotify.change_account("b", false).await.unwrap());
+        assert!(!spotify.change_account("b", false).await.unwrap());
+        assert!(spotify.change_account("unknown", false).await.is_err());
+        assert_eq!(spotify.active_account().unwrap().as_deref(), Some("b"));
+        assert!(!spotify.change_account("a", true).await.unwrap());
+        let reopened = Spotify::new(reqwest::Client::new(), Db::open(&path).unwrap());
+        assert_eq!(reopened.active_account().unwrap().as_deref(), Some("b"));
+        assert!(reopened.change_account("b", true).await.unwrap());
+        assert!(reopened.active_account().unwrap().is_none());
+        assert_eq!(reopened.status().unwrap()["accounts"], json!([]));
     }
 }

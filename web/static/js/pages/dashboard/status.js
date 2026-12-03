@@ -1,4 +1,8 @@
 function renderEmptyStatus(message = "No recognized song yet") {
+    if (currentTrackKey) resetTrackDependentUI();
+    updateCurrentTrack({ source: "off" });
+    currentTrackKey = "";
+    updatePlayback({ source: "off" });
     setText("now-playing-label", "Now playing");
     setText("song-artist", "");
     setText("song-title", message);
@@ -28,6 +32,7 @@ function renderStatus(status) {
         artist: status.artist,
         title: status.title,
         track_id: status.track_id,
+        source: status.source || "vinyl",
     });
     const trackChanged = Boolean(currentTrackKey && nextTrackKey && currentTrackKey !== nextTrackKey);
 
@@ -35,6 +40,7 @@ function renderStatus(status) {
 
     updateCurrentTrack(status);
     currentTrackKey = getTrackKey();
+    updatePlayback(status);
 
     const isOff = CURRENT_TRACK.source === "off";
     if (isOff) {

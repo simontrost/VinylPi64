@@ -1,3 +1,5 @@
+mod lyrics;
+
 use crate::{
     db::Db,
     model::{Track, normalize},
@@ -34,6 +36,7 @@ pub struct Metadata {
     pub client: reqwest::Client,
     db: Db,
     rate: Mutex<MusicBrainzPacing>,
+    lrclib: Mutex<lyrics::Lrclib>,
 }
 pub fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -100,6 +103,7 @@ impl Metadata {
             client,
             db,
             rate: Mutex::new(MusicBrainzPacing::new()),
+            lrclib: Mutex::new(lyrics::Lrclib::new()),
         }
     }
     pub async fn enrich(&self, t: &mut Track) -> Result<()> {
@@ -175,11 +179,64 @@ impl Metadata {
         }
         Ok(())
     }
-    pub async fn lyrics(&self, artist: &str, title: &str) -> Result<Value> {
+    pub async fn lyrics(
+        &self,
+        artist: &str,
+        title: &str,
+        album: &str,
+        duration_ms: Option<i64>,
+    ) -> Result<Value> {
         ensure!(
-            !artist.is_empty() && !title.is_empty() && artist.len() < 300 && title.len() < 300,
+            !artist.trim().is_empty()
+                && !title.trim().is_empty()
+                && artist.len() < 300
+                && title.len() < 300
+                && album.len() < 300,
             "Invalid artist/title"
         );
+        let duration_ms = duration_ms.filter(|ms| (1_000..=3_600_000).contains(ms));
+        // Separate from the legacy Genius cache, so previously cached lyrics
+        // cannot prevent LRCLIB from being tried after the update.
+        let key = format!(
+            "lyrics:v2:{}",
+            json!([
+                normalize(artist),
+                normalize(title),
+                normalize(album),
+                duration_ms
+            ])
+        );
+        if let Some(v) = self.db.cache(&key)? {
+            return Ok(v);
+        }
+        let result = {
+            let mut lrclib = self.lrclib.lock().await;
+            // Coalesce simultaneous requests for the same recording.
+            if let Some(v) = self.db.cache(&key)? {
+                return Ok(v);
+            }
+            let result = lrclib
+                .lookup(&self.client, artist, title, album, duration_ms)
+                .await;
+            if let Ok(Some(ref value)) = result {
+                self.db.put_cache(&key, value, 30 * 86400)?;
+            }
+            result
+        };
+        match result {
+            Ok(Some(value)) => return Ok(value),
+            Ok(None) => {}
+            Err(e) => self
+                .db
+                .log("WARNING", &format!("LRCLIB lookup unavailable: {e}")),
+        }
+        let value = self.genius_lyrics(artist, title).await?;
+        // Retry LRCLIB later even when Genius had a successful result.
+        self.db.put_cache(&key, &value, 3600)?;
+        Ok(value)
+    }
+
+    async fn genius_lyrics(&self, artist: &str, title: &str) -> Result<Value> {
         let key = format!("lyrics:{}:{}", normalize(artist), normalize(title));
         if let Some(v) = self.db.cache(&key)? {
             return Ok(v);

@@ -5,13 +5,13 @@
 {% block page_styles %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/components/vinyl-loader.css') }}?v=20261022">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/stats.css') }}?v=20261031-library-page">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/spotify.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/spotify.css') }}?v=20261203-accounts1">
 {% endblock %}
 
 {% block page_scripts %}
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="{{ url_for('static', filename='js/pages/stats.js') }}?v=20261029-radar-stable" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/spotify_stats.js') }}?v=20261023-clean-ui" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/stats.js') }}?v=20261203-accounts1" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/spotify_stats.js') }}?v=20261203-accounts1" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -23,6 +23,10 @@
             <button type="button" class="stats-scope-button" data-stats-scope="spotify">Spotify</button>
             <button type="button" class="stats-scope-button" data-stats-scope="combined">Combined</button>
         </div>
+        <label id="stats-account-picker" class="stats-year-picker hidden" for="stats-account-select">
+            <span>Account</span>
+            <select id="stats-account-select" aria-label="Spotify statistics account" title="All accounts includes earlier Spotify plays without account attribution. Combined always includes shared Vinyl plays."><option value="">All accounts</option></select>
+        </label>
         <label class="stats-year-picker" for="stats-year-select">
             <span>Period</span>
             <select id="stats-year-select" aria-label="Statistics year">

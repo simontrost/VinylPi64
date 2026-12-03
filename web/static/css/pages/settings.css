@@ -2435,3 +2435,15 @@ body.mobile-display-preview-open {
 }
 .progressive-sample-block .adaptive-sample-title { margin-bottom: 12px; }
 .progressive-sample-block .form-row:last-child { margin-bottom: 0; }
+
+.spotify-account-list { margin-bottom: 12px; }
+.spotify-account-list:empty { display: none; }
+.spotify-account-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 0;
+    border-bottom: 1px solid rgba(128, 128, 128, .22);
+}
+.spotify-account-item > span { flex: 1 1 150px; overflow-wrap: anywhere; }

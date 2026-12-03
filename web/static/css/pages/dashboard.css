@@ -314,3 +314,64 @@ body.random-record-open { overflow: hidden; }
     .dashboard-header-actions { gap: 7px; }
     .dashboard-recent-link { flex-basis: 38px; width: 38px; height: 38px; }
 }
+
+/* Read-only playback progress. It follows Spotify, not a local audio player. */
+.song-duration {
+    margin-top: 9px;
+    color: var(--muted);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+.song-playback-progress {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 18px;
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+.song-playback-progress > span { min-width: 3ch; white-space: nowrap; }
+.song-progress-track {
+    flex: 1;
+    min-width: 0;
+    height: 5px;
+    border-radius: 999px;
+    background: rgba(255,255,255,.19);
+    overflow: hidden;
+}
+.song-progress-fill {
+    height: 100%;
+    width: 0;
+    border-radius: inherit;
+    background: #f3f3f4;
+}
+/* Timed lines remain on the song surface. Both sizes follow the active line,
+   without moving the page or changing the existing plain-lyrics layout. */
+.song-card .lyrics-box.synced {
+    max-height: min(460px, 60vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    mask-image: none;
+    -webkit-mask-image: none;
+    font-size: clamp(17px, 2.2vw, 23px);
+    font-weight: 720;
+    line-height: 1.4;
+    white-space: pre-wrap;
+}
+.song-card .lyrics-box.synced.collapsed {
+    max-height: 190px;
+    overflow-y: hidden;
+}
+.synced-lyric-line {
+    display: block;
+    padding: 5px 0;
+    color: rgba(255,255,255,.55);
+    transition: color .18s ease;
+}
+.synced-lyric-line.active { color: #fff; }
+.synced-lyric-line.instrumental-gap { min-height: 1em; }
+@media (prefers-reduced-motion: reduce) {
+    .synced-lyric-line { transition: none; }
+}
