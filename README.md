@@ -195,7 +195,7 @@ If your only copy of the data predates the current `data/global` layout, use the
 
 ### Requirements
 
-- Rust stable (1.88+)
+- Rust stable (1.89+)
 - `pkg-config`
 - `libasound2-dev`
 - Optional: `alsa-utils` for `arecord -l`
@@ -210,6 +210,67 @@ cargo build --release --locked
 ```
 
 Compiling directly on a Raspberry Pi Zero 2 W may exceed its available memory and disk capacity. Using the prebuilt ARM64 binary from GitHub Releases or building on a stronger ARM64 Linux host is recommended. The repository does not currently provide a local cross-compilation script.
+
+### Optional: measure pickup SQLite latency on a Raspberry Pi
+
+Diagnostics are disabled at the normal log level. To measure without changing
+the audio or database processing, temporarily add (or extend an existing
+`RUST_LOG` setting with the diagnostics target) in `vinylpi.env`:
+
+```dotenv
+RUST_LOG=vinylpi64=info,tower_http=warn,vinylpi64::audio::diagnostics=debug
+```
+
+If the systemd service already sets `RUST_LOG` in its environment, adjust that
+setting instead. Restart the service after enabling or disabling diagnostics.
+With the updated binary running and pickup usage enabled, play a record and
+collect two comparable 10-minute windows without changing audio settings or
+calibrating. First measure with no active statistics polling:
+
+```bash
+start="$(date '+%F %T')"
+sleep 600
+end="$(date '+%F %T')"
+sudo journalctl -u vinylpi64.service --since "$start" --until "$end" -o cat \
+  | bash scripts/pickup-diagnostics.sh
+```
+
+Then repeat with regular read-only requests to the statistics endpoint
+(adjust service name or port for custom installations):
+
+```bash
+start="$(date '+%F %T')"
+stop=$((SECONDS + 600))
+requests=0
+errors=0
+while (( SECONDS < stop )); do
+  requests=$((requests + 1))
+  curl -fsS --max-time 10 -o /dev/null \
+    'http://127.0.0.1:8080/api/stats?scope=combined&year=all' \
+    || errors=$((errors + 1))
+  sleep 1
+done
+end="$(date '+%F %T')"
+printf 'Statistics requests: %s (%s failed)\n' "$requests" "$errors"
+sudo journalctl -u vinylpi64.service --since "$start" --until "$end" -o cat \
+  | bash scripts/pickup-diagnostics.sh
+```
+
+Compare the number of measured non-empty pickup flushes, their p95/max
+wall-clock duration (including mutex wait and transaction work), failures,
+capture queue drops, ALSA recoveries and unexpected stream stops. A queue
+drop is one lost PCM frame (normally half a second); an ALSA recovery is a
+discontinuity marker, not a measured amount of lost audio. Neither metric
+alone proves that SQLite caused the problem. Zero flushes means no latency
+sample was collected, not zero latency. These diagnostics do not count
+intentional frame discards during configuration changes or all possible
+downstream recognition interruptions.
+
+If latency or audio gaps increase noticeably under statistics load,
+investigate the pickup write path before changing its scheduling. Restore the
+previous `RUST_LOG` value (or remove the temporary setting), then restart the
+service. No database schema changes or extra application dependencies are
+needed.
 
 ## Configuration
 

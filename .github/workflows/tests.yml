@@ -49,10 +49,29 @@ jobs:
       - name: JavaScript syntax
         run: |
           find web/static/js -name '*.js' -print0 | xargs -0 -r -n 1 node --check
+      - name: JavaScript behavior tests
+        run: node --test tests/*.test.js
+
+  msrv:
+    name: Minimum Rust version (1.89.0)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.89.0'
+      - uses: Swatinem/rust-cache@v2
+      - name: Install ALSA development headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev
+      - name: Check minimum supported Rust version
+        run: cargo +1.89.0 check --locked --workspace
 
   pi_arm64:
     name: Build Raspberry Pi Linux ARM64
-    needs: test
+    needs: [test, msrv]
     # Publish only tested builds from master, never pull requests.
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-22.04-arm
