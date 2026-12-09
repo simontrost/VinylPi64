@@ -80,6 +80,8 @@ jobs:
       contents: write  # Required to publish versioned GitHub releases.
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-unknown-linux-gnu
@@ -107,6 +109,10 @@ jobs:
           path: vinylpi64-aarch64.tar.gz
           if-no-files-found: error
           retention-days: 14
+      - name: Install git-cliff
+        uses: taiki-e/install-action@v2.90.17
+        with:
+          tool: git-cliff@2.14.2
       - name: Publish versioned ARM64 release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -129,7 +135,12 @@ jobs:
 
           cp vinylpi64-aarch64.tar.gz "$archive"
 
-          notes="Current version: v${version}. Latest tested ARM64 commit: ${GITHUB_SHA}. This release tracks version v${version}."
+          # Move only the runner's local tag before generating notes. The remote
+          # tag is updated below, after the tested binary has been uploaded.
+          git tag -f "$tag" "$GITHUB_SHA"
+          git-cliff --current --use-branch-tags --strip all --output release-notes.md
+          test -s release-notes.md
+          printf '\n---\nTested ARM64 commit: `%s`\n' "$GITHUB_SHA" >> release-notes.md
 
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "$archive" --clobber
@@ -137,7 +148,7 @@ jobs:
             gh release create "$tag" "$archive" \
               --target "$GITHUB_SHA" \
               --title "$tag" \
-              --notes "$notes"
+              --notes-file release-notes.md
           fi
 
           # Keep the version tag aligned with its binary.
@@ -148,7 +159,7 @@ jobs:
 
           gh release edit "$tag" \
             --title "$tag" \
-            --notes "$notes" \
+            --notes-file release-notes.md \
             --latest
 
           # Delete superseded binaries only after successful publication.
