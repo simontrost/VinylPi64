@@ -184,7 +184,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 /* Range inputs use the track and thumb defined in their page stylesheet. */
 .display-range-row input[type="range"] { background: transparent; }
 .display-preview-panel { background: var(--surface-2); }
-.random-record-dialog, .discogs-side-flip, .discogs-tracklist-row.is-current,
+.random-record-dialog, .discogs-side-flip,
 .lyrics-toggle { background: var(--surface-2); }
 .random-record-trigger { background: var(--surface-2); color: var(--pink); }
 .random-record-trigger:hover:not(:disabled) { background: var(--surface-3); }
@@ -219,8 +219,13 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
     box-shadow: none;
 }
 
-.header-logo-link {
+.header-logo-link,
+.record-shelf-link {
     color: var(--purple);
+}
+
+.dashboard-header-actions .header-logo-link {
+    color: var(--text);
 }
 
 .dashboard-recent-link,
@@ -229,7 +234,6 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 }
 
 .random-record-trigger,
-.record-shelf-link,
 #stats-library-link {
     color: var(--pink);
 }
@@ -374,6 +378,31 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .settings-card-header { padding-inline: 4px; }
 .settings-card-content { padding-inline: 4px; }
 .settings-card.is-open .settings-card-header { border-bottom: 1px solid var(--border); }
+
+/* Keep the same outline and insets throughout the desktop accordion states. */
+@media (width > 900px) {
+    .card.settings-card {
+        border: 1px solid transparent;
+        border-radius: 14px;
+    }
+    .card.settings-card.is-open {
+        border-color: var(--border);
+        background: var(--bg-soft);
+    }
+    .card.settings-card:has(> .settings-card-header:hover) {
+        border-color: color-mix(in srgb, var(--border-strong) 72%, transparent);
+    }
+    .settings-card > .settings-card-header,
+    .settings-card > .settings-card-header:hover {
+        padding-inline: 16px;
+        border-radius: inherit;
+        background: transparent;
+    }
+    .settings-card > .settings-card-header:active { transform: none; }
+    .settings-card.is-open > .settings-card-header { border-bottom: 0; }
+    .settings-card > .settings-card-content { padding-inline: 16px; }
+}
+
 .settings-card .form-group,
 .settings-card .display-designer .form-group {
     background: transparent;
@@ -428,7 +457,6 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 
 /* Dashboard: preserve the album-driven hero; metadata and lyrics flow within it. */
 .song-card .discogs-context,
-.song-card .discogs-tracklist-panel,
 .track-info-drawer .track-info-block {
     background: transparent;
     border: 0;
@@ -470,8 +498,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
     box-shadow: inset 0 0 0 2px rgba(245,197,66,.34);
 }
 .song-card .song-genre,
-.song-card .discogs-collection-badge,
-.song-card .discogs-tracklist-position {
+.song-card .discogs-collection-badge {
     background: transparent;
     border: 0;
     border-radius: 0;

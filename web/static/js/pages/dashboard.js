@@ -9,6 +9,12 @@ const CURRENT_TRACK = {
     durationMs: null,
     source: "vinyl",
     spotifyUrl: "",
+    spotifyAlbumId: "",
+    spotifyAlbumArtist: "",
+    spotifyAlbumTrackCount: null,
+    spotifyDiscNumber: null,
+    spotifyTrackNumber: null,
+    spotifyAccountId: "",
     discogsReleaseId: null,
     discogsPosition: "",
     discogsSide: "",
@@ -39,9 +45,6 @@ let currentTrackKey = "";
 let lyricsAbortController = null;
 let trackInfoAbortController = null;
 let statusEventSource = null;
-const discogsTracklistCache = new Map();
-let discogsTracklistRequest = null;
-let renderedDiscogsTracklist = null;
 
 function setText(id, value) {
     const element = document.getElementById(id);
@@ -110,6 +113,12 @@ function updateCurrentTrack(status) {
     CURRENT_TRACK.durationMs = status.duration_ms || null;
     CURRENT_TRACK.source = status.source || "vinyl";
     CURRENT_TRACK.spotifyUrl = status.spotify_url || "";
+    CURRENT_TRACK.spotifyAlbumId = status.spotify_album_id || "";
+    CURRENT_TRACK.spotifyAlbumArtist = status.spotify_album_artist || status.artist || "";
+    CURRENT_TRACK.spotifyAlbumTrackCount = status.spotify_album_track_count ?? null;
+    CURRENT_TRACK.spotifyDiscNumber = status.spotify_disc_number ?? null;
+    CURRENT_TRACK.spotifyTrackNumber = status.spotify_track_number ?? null;
+    CURRENT_TRACK.spotifyAccountId = status.spotify_account_id || "";
     CURRENT_TRACK.discogsReleaseId = status.discogs_release_id || null;
     CURRENT_TRACK.discogsPosition = status.discogs_position || "";
     CURRENT_TRACK.discogsSide = status.discogs_side || "";
@@ -140,7 +149,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     document.getElementById("btn-lyrics")?.addEventListener("click", loadLyrics);
     document.getElementById("btn-track-info")?.addEventListener("click", showTrackInfo);
-    document.getElementById("discogs-tracklist-toggle")?.addEventListener("click", toggleDiscogsTracklist);
+    document.getElementById("album-tracklist-toggle")?.addEventListener("click", toggleAlbumTracklist);
     document.getElementById("btn-track-info-close")?.addEventListener("click", closeTrackInfoDrawer);
     document.getElementById("info-backdrop")?.addEventListener("click", closeTrackInfoDrawer);
 

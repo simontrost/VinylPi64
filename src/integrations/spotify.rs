@@ -203,6 +203,63 @@ impl Spotify {
         }
         Ok(before != self.active_account()?)
     }
+    pub(crate) async fn album_tracks(&self, account: &str, album_id: &str) -> Result<Value> {
+        ensure!(
+            album_id.len() == 22 && album_id.bytes().all(|c| c.is_ascii_alphanumeric()),
+            "Invalid Spotify album ID"
+        );
+        let mut access = self.access(account).await?;
+        let mut refreshed = false;
+        let mut offset = 0;
+        let mut tracks = Vec::new();
+        loop {
+            let response = self
+                .client
+                .get(format!(
+                    "https://api.spotify.com/v1/albums/{album_id}/tracks"
+                ))
+                .query(&[("limit", 50), ("offset", offset)])
+                .bearer_auth(&access)
+                .send()
+                .await?;
+            match response.status().as_u16() {
+                401 if !refreshed => {
+                    let mut tokens = self.token.lock().await;
+                    if tokens
+                        .get(account)
+                        .is_some_and(|(token, _)| token == &access)
+                    {
+                        tokens.remove(account);
+                    }
+                    drop(tokens);
+                    access = self.access(account).await?;
+                    refreshed = true;
+                    continue;
+                }
+                403 => anyhow::bail!("This Spotify account could not access the album tracklist"),
+                429 => anyhow::bail!("Spotify is rate limiting requests. Try again shortly"),
+                _ => {}
+            }
+            let page: Value = serde_json::from_slice(&net::bytes(response, 1024 * 1024).await?)?;
+            let items = page["items"]
+                .as_array()
+                .context("Spotify album tracks missing")?;
+            tracks.extend(items.iter().filter_map(album_track));
+            if page["next"].is_null() {
+                break;
+            }
+            offset += items.len();
+            ensure!(
+                !items.is_empty()
+                    && page["total"]
+                        .as_u64()
+                        .is_some_and(|total| (offset as u64) < total),
+                "Invalid Spotify album pagination"
+            );
+        }
+        Ok(json!({"ok":true,"tracks":tracks}))
+    }
+
     pub async fn current(&self) -> Result<Option<Track>> {
         let id = self.active_account()?.context("Spotify is not connected")?;
         let access = self.access(&id).await?;
@@ -236,13 +293,7 @@ impl Spotify {
         let t = &v["item"];
         let text = |p: &str| t.pointer(p).and_then(Value::as_str).map(str::to_owned);
         Ok(Some(Track {
-            artist: t["artists"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|a| a["name"].as_str())
-                .collect::<Vec<_>>()
-                .join(", "),
+            artist: artist_names(&t["artists"]),
             title: text("/name").context("Spotify track missing name")?,
             album: text("/album/name"),
             cover_url: text("/album/images/0/url"),
@@ -254,6 +305,17 @@ impl Spotify {
             extra: serde_json::Map::from_iter([
                 ("is_playing".to_owned(), v["is_playing"].clone()),
                 ("spotify_account_id".to_owned(), json!(id)),
+                ("spotify_album_id".to_owned(), json!(text("/album/id"))),
+                (
+                    "spotify_album_artist".to_owned(),
+                    json!(artist_names(&t["album"]["artists"])),
+                ),
+                (
+                    "spotify_album_track_count".to_owned(),
+                    t["album"]["total_tracks"].clone(),
+                ),
+                ("spotify_disc_number".to_owned(), t["disc_number"].clone()),
+                ("spotify_track_number".to_owned(), t["track_number"].clone()),
                 (
                     "playback_observed_at".to_owned(),
                     json!(chrono::Utc::now().timestamp_millis()),
@@ -264,9 +326,48 @@ impl Spotify {
     }
 }
 
+fn artist_names(artists: &Value) -> String {
+    artists
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|artist| artist["name"].as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn album_track(track: &Value) -> Option<Value> {
+    let title = track["name"].as_str()?;
+    Some(json!({
+        "title": title,
+        "artist": artist_names(&track["artists"]),
+        "track_id": track["id"].as_str(),
+        "disc_number": track["disc_number"].as_u64(),
+        "track_number": track["track_number"].as_u64(),
+        "duration_seconds": track["duration_ms"].as_u64().map(|ms| ms as f64 / 1000.),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn album_track_keeps_disc_position_and_exact_duration() {
+        let row = album_track(&json!({
+            "name":"Test song",
+            "artists":[{"name":"Example Artist"},{"name":"Guest"}],
+            "id":"some-track-id","disc_number":2,"track_number":1,"duration_ms":217495
+        }));
+        assert_eq!(
+            row,
+            Some(json!({
+                "title":"Test song","artist":"Example Artist, Guest",
+                "track_id":"some-track-id","disc_number":2,"track_number":1,"duration_seconds":217.495
+            }))
+        );
+        assert!(album_track(&Value::Null).is_none());
+    }
 
     #[tokio::test]
     async fn manual_account_selection_survives_disconnect_and_reopen() {

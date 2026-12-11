@@ -1,11 +1,11 @@
 use super::App;
 use super::error::ApiResult;
-use super::error::gateway;
 use super::error::ok;
+use super::error::{ensure_api, gateway};
 use crate::model::Mode;
 use anyhow::Context;
-use axum::extract::Query;
 use axum::extract::State;
+use axum::extract::{Path, Query};
 use axum::response::IntoResponse;
 use axum::response::Redirect;
 use std::collections::HashMap;
@@ -13,6 +13,36 @@ use std::sync::Arc;
 
 pub(super) async fn spotify_status(State(app): State<Arc<App>>) -> ApiResult {
     ok(app.spotify.status()?)
+}
+
+pub(super) async fn spotify_album_tracks(
+    State(app): State<Arc<App>>,
+    Path(album_id): Path<String>,
+) -> ApiResult {
+    ensure_api(
+        app.engine.get_mode() == Mode::Spotify,
+        "Spotify mode is inactive",
+    )?;
+    let account = {
+        let status = app.engine.status.borrow();
+        ensure_api(
+            status["spotify_album_id"].as_str() == Some(album_id.as_str()),
+            "Spotify album changed or is unavailable",
+        )?;
+        status["spotify_account_id"]
+            .as_str()
+            .context("Spotify account is unavailable")?
+            .to_owned()
+    };
+    ensure_api(
+        app.spotify.active_account()?.as_deref() == Some(account.as_str()),
+        "Spotify account changed",
+    )?;
+    ok(app
+        .spotify
+        .album_tracks(&account, &album_id)
+        .await
+        .map_err(gateway)?)
 }
 
 pub(super) async fn spotify_auth_url(

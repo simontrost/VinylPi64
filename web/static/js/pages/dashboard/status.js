@@ -4,7 +4,8 @@ function renderEmptyStatus(message = "No recognized song yet") {
     currentTrackKey = "";
     updatePlayback({ source: "off" });
     renderRecordHint({});
-    renderMatchedPressing({});
+    renderSpotifyAlbumLink();
+    renderDiscogsAlbumLink();
     setText("now-playing-label", "Now playing");
     setText("song-artist", "");
     setText("song-title", message);
@@ -20,7 +21,7 @@ function renderEmptyStatus(message = "No recognized song yet") {
     document.getElementById("discogs-context")?.classList.add("hidden");
     document.getElementById("discogs-add-link")?.classList.add("hidden");
     document.getElementById("discogs-side-flip")?.classList.add("hidden");
-    resetDiscogsTracklist();
+    syncAlbumTracklist();
 
     const songCard = document.querySelector(".song-card");
     if (songCard) songCard.style.setProperty("--song-bg", "#2b2b34");
@@ -44,7 +45,8 @@ function renderStatus(status) {
     currentTrackKey = getTrackKey();
     updatePlayback(status);
     renderRecordHint(status);
-    renderMatchedPressing(status);
+    renderSpotifyAlbumLink();
+    renderDiscogsAlbumLink();
 
     const isOff = CURRENT_TRACK.source === "off";
     if (isOff) {
@@ -72,10 +74,10 @@ function renderStatus(status) {
         document.getElementById("discogs-context")?.classList.add("hidden");
         document.getElementById("discogs-add-link")?.classList.add("hidden");
         document.getElementById("discogs-side-flip")?.classList.add("hidden");
-        resetDiscogsTracklist();
     } else {
         renderDiscogsContext();
     }
+    syncAlbumTracklist();
 
     const cover = document.getElementById("song-cover");
     if (cover) {
@@ -95,16 +97,34 @@ function renderStatus(status) {
     }
 }
 
-function renderMatchedPressing(status) {
-    const panel = document.getElementById("matched-pressing");
-    if (!panel) return;
-    const id = status.source === "vinyl" ? status.discogs_release_id : null;
-    panel.classList.toggle("hidden", !id);
-    if (!id) return;
-    document.getElementById("matched-pressing-link").href =
-        `https://www.discogs.com/release/${encodeURIComponent(id)}`;
-    setText("matched-pressing-meta",
-        [status.discogs_year, status.discogs_label, status.discogs_catalog_number].filter(Boolean).join(" · "));
+function renderSpotifyAlbumLink() {
+    const actions = document.getElementById("album-spotify-actions");
+    const app = document.getElementById("album-spotify-link");
+    const web = document.getElementById("album-spotify-web");
+    const id = CURRENT_TRACK.spotifyAlbumId;
+    const available = CURRENT_TRACK.source === "spotify" && /^[a-zA-Z0-9]{22}$/.test(id);
+    actions.classList.toggle("hidden", !available);
+    if (available) {
+        app.href = `spotify:album:${id}`;
+        web.href = `https://open.spotify.com/album/${id}`;
+    } else {
+        app.removeAttribute("href");
+        web.removeAttribute("href");
+    }
+}
+
+function renderDiscogsAlbumLink() {
+    const actions = document.getElementById("album-discogs-actions");
+    const link = document.getElementById("album-discogs-link");
+    const id = CURRENT_TRACK.discogsReleaseId;
+    const available = CURRENT_TRACK.source === "vinyl" && Number.isSafeInteger(id) && id > 0;
+    actions.classList.toggle("hidden", !available);
+    if (available) {
+        // Discogs associates this HTTPS route with its mobile apps.
+        link.href = `https://www.discogs.com/release/${id}`;
+    } else {
+        link.removeAttribute("href");
+    }
 }
 
 function renderRecordHint(status) {

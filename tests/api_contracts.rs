@@ -96,6 +96,15 @@ async fn core_contracts() {
 }
 
 #[tokio::test]
+async fn spotify_album_tracklist_requires_active_spotify_playback() {
+    let (_tmp, server) = app().await;
+    let (status, data) = get(&server, "/api/spotify/albums/4aawyAB9vmqN3uQ7FjRGTy/tracks").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(data["error"], "Spotify mode is inactive");
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn record_shelf_reads_cached_collection_and_validates_selection() {
     let (_tmp, server) = app().await;
     assert_eq!(get(&server, "/collection.html").await.0, StatusCode::OK);

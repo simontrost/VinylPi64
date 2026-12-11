@@ -4,17 +4,18 @@
 
 {% block page_styles %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/components/vinyl-loader.css') }}?v=20261022">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/dashboard.css') }}?v=20261211-shelf2">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/dashboard.css') }}?v=20261211-discogs-link">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/spotify.css') }}?v=20261203-accounts1">
 {% endblock %}
 
 {% block page_scripts %}
-    <script src="{{ url_for('static', filename='js/pages/dashboard/discogs.js') }}?v=20261211-shelf2" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/dashboard/status.js') }}?v=20261211-shelf2" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/dashboard/discogs.js') }}?v=20261211-album" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/dashboard/album_tracklist.js') }}?v=20261211-quiet" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/dashboard/status.js') }}?v=20261211-discogs-link" defer></script>
     <script src="{{ url_for('static', filename='js/pages/dashboard/playback.js') }}?v=20261203" defer></script>
     <script src="{{ url_for('static', filename='js/pages/dashboard/lyrics.js') }}?v=20261203" defer></script>
     <script src="{{ url_for('static', filename='js/pages/dashboard/track_info.js') }}?v=20261211-shelf2" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/dashboard.js') }}?v=20261203-playback" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/dashboard.js') }}?v=20261211-quiet" defer></script>
     <script src="{{ url_for('static', filename='js/pages/spotify_dashboard.js') }}?v=20261211-shelf2" defer></script>
     <script src="{{ url_for('static', filename='js/pages/random_record.js') }}?v=20261008b" defer></script>
 {% endblock %}
@@ -57,19 +58,41 @@
         <section class="song-card">
             <div class="song-art">
                 <img id="song-cover" class="song-cover" src="{{ url_for('static', filename='images/logo.webp') }}" alt="Album Cover">
-                <div class="dashboard-pressing">
-                    <div id="selected-record" class="selected-record hidden">
-                        <div aria-live="polite">
-                            <span id="selected-record-state">Recognition hint</span>
-                            <strong id="selected-record-title"></strong>
-                        </div>
-                        <button id="selected-record-clear" type="button" aria-label="Clear selected record" title="Clear selected record">×</button>
-                    </div>
-                    <p id="selected-record-error" class="selected-record-error hidden" role="status"></p>
-                    <div id="matched-pressing" class="matched-pressing hidden">
-                        <a id="matched-pressing-link" target="_blank" rel="noopener noreferrer">Discogs pressing <span aria-hidden="true">↗</span></a>
-                        <span id="matched-pressing-meta"></span>
-                    </div>
+                <h2 id="song-album" class="song-album"></h2>
+                <div id="album-spotify-actions" class="album-provider-actions hidden">
+                    <a id="album-spotify-link" class="album-provider-link">
+                        <svg viewBox="0 0 24 24" fill="#1ed760" aria-hidden="true">
+                            <path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z" />
+                        </svg>
+                        <span>Open in Spotify</span>
+                    </a>
+                    <a id="album-spotify-web" class="album-spotify-web" target="_blank" rel="noopener noreferrer">Web Player</a>
+                </div>
+                <div id="album-discogs-actions" class="album-provider-actions hidden">
+                    <a id="album-discogs-link" class="album-provider-link">
+                        <img src="{{ url_for('static', filename='icons/discogs.svg') }}" width="15" height="15" alt="">
+                        <span>Open in Discogs</span>
+                    </a>
+                </div>
+                <div id="album-tracklist" class="album-tracklist hidden">
+                    <button
+                        id="album-tracklist-toggle"
+                        class="album-tracklist-toggle"
+                        type="button"
+                        aria-expanded="false"
+                        aria-controls="album-tracklist-panel"
+                    >
+                        <span class="album-tracklist-toggle-copy">
+                            <strong>Tracklist</strong>
+                            <span id="album-tracklist-summary">Show full release</span>
+                        </span>
+                        <span class="album-tracklist-chevron" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="m7 10 5 5 5-5"></path>
+                            </svg>
+                        </span>
+                    </button>
+                    <div id="album-tracklist-panel" class="album-tracklist-panel hidden"></div>
                 </div>
             </div>
 
@@ -103,7 +126,6 @@
 
                 <div id="song-artist" class="song-artist">–</div>
                 <div id="song-title" class="song-title">Loading...</div>
-                <div id="song-album" class="song-album"></div>
                 <div id="song-duration" class="song-duration hidden"></div>
                 <div id="song-playback-progress" class="song-playback-progress hidden">
                     <span id="song-progress-elapsed">0:00</span>
@@ -114,6 +136,15 @@
                     <span id="song-progress-total"></span>
                 </div>
                 <div id="song-genre" class="song-genre hidden"></div>
+
+                <div id="selected-record" class="selected-record hidden">
+                    <div aria-live="polite">
+                        <span id="selected-record-state">Recognition hint</span>
+                        <strong id="selected-record-title"></strong>
+                    </div>
+                    <button id="selected-record-clear" type="button" aria-label="Clear selected record" title="Clear selected record">×</button>
+                </div>
+                <p id="selected-record-error" class="selected-record-error hidden" role="status"></p>
 
                 <div id="discogs-context" class="discogs-context hidden">
                     <div class="discogs-context-head">
@@ -130,24 +161,6 @@
                         <div id="discogs-side-flip-heading" class="discogs-side-flip-heading"></div>
                         <div id="discogs-side-flip-detail" class="discogs-side-flip-detail"></div>
                     </div>
-                    <button
-                        id="discogs-tracklist-toggle"
-                        class="discogs-tracklist-toggle"
-                        type="button"
-                        aria-expanded="false"
-                        aria-controls="discogs-tracklist-panel"
-                    >
-                        <span class="discogs-tracklist-toggle-copy">
-                            <strong>Tracklist</strong>
-                            <span id="discogs-tracklist-summary">Show full release</span>
-                        </span>
-                        <span class="discogs-tracklist-chevron" aria-hidden="true">
-                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="m7 10 5 5 5-5"></path>
-                            </svg>
-                        </span>
-                    </button>
-                    <div id="discogs-tracklist-panel" class="discogs-tracklist-panel hidden"></div>
                 </div>
 
                 <a

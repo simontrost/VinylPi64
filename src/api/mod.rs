@@ -74,6 +74,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/recognizer/start", post(playback::recognizer_start))
         .route("/api/recognizer/stop", post(playback::recognizer_stop))
         .route("/api/spotify/status", get(spotify::spotify_status))
+        .route(
+            "/api/spotify/albums/{id}/tracks",
+            get(spotify::spotify_album_tracks),
+        )
         .route("/api/spotify/auth-url", get(spotify::spotify_auth_url))
         .route("/api/spotify/callback", get(spotify::spotify_callback))
         .route("/api/spotify/disconnect", post(spotify::spotify_disconnect))
