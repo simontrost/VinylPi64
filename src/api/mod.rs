@@ -35,6 +35,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/settings.html", get(pages::page))
         .route("/stats.html", get(pages::page))
         .route("/library.html", get(pages::page))
+        .route("/collection.html", get(pages::page))
         .route("/recent.html", get(pages::page))
         .route("/pixoo.html", get(pages::page))
         .route("/logs.html", get(pages::page))
@@ -83,6 +84,15 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/discogs/sync", post(discogs::discogs_sync))
         .route("/api/discogs/folders", get(discogs::discogs_folders))
         .route("/api/discogs/random", get(discogs::discogs_random))
+        .route("/api/discogs/collection", get(discogs::discogs_collection))
+        .route(
+            "/api/discogs/selection",
+            post(discogs::select_record).delete(discogs::clear_record),
+        )
+        .route(
+            "/api/discogs/releases/{id}/pressing",
+            get(discogs::shelf_pressing),
+        )
         .route(
             "/api/discogs/releases/{id}/tracklist",
             get(discogs::release_tracklist),

@@ -3,6 +3,7 @@ mod enrichment;
 mod matching;
 mod parsing;
 mod tracklist;
+pub(crate) use collection::SelectedRecord;
 pub use matching::normalized;
 use matching::*;
 pub use parsing::side_flip_target;

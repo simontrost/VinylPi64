@@ -111,6 +111,39 @@
     .discogs-add-link { width: 100%; justify-content: center; }
 }
 
+/* Pressing details use the space beneath the desktop artwork. */
+.dashboard-pressing { display: none; }
+@media (min-width: 921px) {
+    .song-art { flex-direction: column; align-items: center; }
+    .dashboard-pressing {
+        display: block;
+        width: min(300px, 100%);
+        font-size: 13px;
+        overflow-wrap: anywhere;
+    }
+    .dashboard-pressing:has(> :not(.hidden)) { margin-top: 12px; }
+    .matched-pressing, .selected-record {
+        padding: 9px 11px;
+        border-left: 2px solid rgba(245,197,66,.5);
+        background: rgba(15,15,20,.18);
+        border-radius: 0 9px 9px 0;
+    }
+    .matched-pressing a { color: var(--yellow); text-decoration: none; font-weight: 720; }
+    .matched-pressing a:hover { text-decoration: underline; }
+    #matched-pressing-meta, .selected-record span { display: block; color: var(--muted); font-size: 12px; }
+    #matched-pressing-meta:empty { display: none; }
+    .selected-record { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .selected-record strong { display: block; }
+    .selected-record button { flex: 0 0 34px; min-height: 34px; padding: 0; font-size: 18px; }
+    .selected-record:not(.hidden) ~ .matched-pressing:not(.hidden) { margin-top: 8px; }
+    .selected-record-error { color: var(--yellow); font-size: 12px; margin-block: 4px; }
+}
+
+/* Keep the four header actions reachable on the narrowest screens. */
+@media (max-width: 380px) {
+    .dashboard-heading .header-title { font-size: clamp(12px, 4vw, 15px); }
+    .main-header:has(.dashboard-header-actions) { gap: 8px; }
+}
 /* Expandable Discogs release tracklist */
 .discogs-tracklist-toggle {
     display: flex;

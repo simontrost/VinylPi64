@@ -1,3 +1,27 @@
+## [0.5.6] - 2026-12-11
+
+### Bug Fixes
+
+- Improve matching of live versions
+## [0.5.5] - 2026-12-11
+
+### Bug Fixes
+
+- Font scaling
+## [0.5.4] - 2026-12-11
+
+### Features
+
+- Custom pixel font supports more chars
+## [0.5.3] - 2026-12-09
+
+### Documentation
+
+- Update README
+
+### Continuous Integration
+
+- Automate changelog and release notes
 ## [0.5.2] - 2026-12-07
 
 ### Build & Dependencies
@@ -134,6 +158,9 @@
 
 ### Features
 
+- Scroll animation as gif
+- Third scrolling option (divoom text)
+- Automation turn off -> pixoo off
 - Track length
 - Search entries in database
 - Music library remove entries
@@ -144,6 +171,15 @@
 
 ### Bug Fixes
 
+- Remove malfunctionion scrolling option
+- Restructure settings and UI
+- UI consistency
+- Better exception handling/error logging
+- No automatic gif fetch
+- Error handling of timeout
+- Yet some more error messages, more intuitve logging
+- Scroll speed
+- Resolve Rust Clippy warnings
 - Correct Discogs connection status
 - Restore Rust backend migration features
 - Correct slice index type in spin report
@@ -183,7 +219,12 @@
 
 ### Performance
 
+- Benchmark test
 - Improve maintainability, perf, etc.
+
+### Refactoring
+
+- Migrate VinylPi64 to Rust
 
 ### Documentation
 
@@ -194,9 +235,18 @@
 - Use commit-specific ARM64 release archives
 - Update install and update scripts
 
+### Continuous Integration
+
+- Automate Rust ARM64 deployment
+
 ### Testing
 
+- Remove obsolete test
 - Update testsuite
+
+### Styling
+
+- Fix Rust formatting
 
 ### Maintenance
 
@@ -204,49 +254,6 @@
 - Remove obsolete Python and cross-build files
 - Change port
 - Finalize rust migration to master
-## [rust-dev] - 2026-10-28
-
-### Bug Fixes
-
-- Scroll speed
-- Resolve Rust Clippy warnings
-
-### Performance
-
-- Benchmark test
-
-### Refactoring
-
-- Migrate VinylPi64 to Rust
-
-### Continuous Integration
-
-- Automate Rust ARM64 deployment
-
-### Styling
-
-- Fix Rust formatting
-## [1.0-python] - 2026-10-26
-
-### Features
-
-- Scroll animation as gif
-- Third scrolling option (divoom text)
-- Automation turn off -> pixoo off
-
-### Bug Fixes
-
-- Remove malfunctionion scrolling option
-- Restructure settings and UI
-- UI consistency
-- Better exception handling/error logging
-- No automatic gif fetch
-- Error handling of timeout
-- Yet some more error messages, more intuitve logging
-
-### Testing
-
-- Remove obsolete test
 ## [0.9.2] - 2026-10-26
 
 ### Bug Fixes
@@ -259,13 +266,60 @@
 - Compressed logo
 ## [0.9.1] - 2026-10-23
 
-### Testing
-
-- Remove ai slop specific tests, test core functionality instead
-## [0.9] - 2026-10-23
-
 ### Features
 
+- Search for device name in pixoo_discovery.py
+- Marquee
+- Dynamic bg
+- Asynchron recognition and gui
+- Fallback image
+- Fallback tolerance
+- Assets folder
+- Real life example image for README.md
+- Custom font
+- Dynmaic text color
+- Inital dashboard feature
+- Html and js
+- Settings, cleaner look
+- Cosmetics
+- Upload images
+- Fallback image handler
+- New fallback folder
+- Turn app on/off
+- Cleaner look
+- Cleaner look
+- Stats, about page
+- Initalize python project
+- Support/social links
+- Pixoo settings
+- Expandable stat cards
+- Share buttons stats
+- Auto sleep
+- Save amount of minutes listened to music
+- Lyrics button
+- Genius api via scraping
+- Home assistant integration
+- Send dynamic background rgb to ha
+- Control HA integration from config
+- Home assistant integration in web config editor
+- New logo
+- Web logo
+- New genre and album cover statistic
+- Spotify API for more accurate duration stats
+- New dasboard song card
+- Track and artist info in dashboard
+- New logo
+- Info stats
+- Logo as fallback
+- ´sqllite database instead of json
+- Favicon
+- Inital UI upgrade
+- SSE realtime update
+- Adaptive recording
+- Inital discogs integration
+- Skip record indicatioN
+- Spin record feature
+- Invert automatic colors option
 - Turn record fallback image
 - Font preview
 - Profiles
@@ -305,6 +359,122 @@
 
 ### Bug Fixes
 
+- Argument error, module version
+- Save found IP adress
+- PixooClient' object has no attribute 'auto_reset_gif_id
+- Obsolete imports from divoom_api.py
+- Text height
+- Image layouts
+- Except block fonts
+- Font calculation
+- Parameter mismatch
+- No gui thread when song didn't change
+- No update after pausing song
+- Config cleanup
+- Comments
+- Config error
+- Tuple cast
+- Config output -> debug path
+- Ip checks, logs
+- Error pulling cover
+- Missing :
+- Obsolete config entry
+- Fallback image suffix
+- Synchronize text marquee
+- Synchronize scroll text
+- Bump default failures to 3
+- Missing import in main
+- Forgor main
+- Dashboard
+- Vinylpi side: udpate cover and album
+- Sidebar
+- Reload config after updating through web interface
+- Config update durin song
+- Update fallack image
+- Fallback image rotation, folder
+- Language de->en
+- Small lang err
+- Wrong pic ID in HTTP request
+- Small language error, default reset value
+- Relative links
+- Refactor css
+- Album counter
+- Import
+- Duplicate api config post
+- Relative imports
+- Imports, mobile view
+- Typo
+- Rmv overkill gunicorn
+- Correct call of main due to package
+- Statistics style (overflow)
+- Relative import for python project
+- Robust song statistics, cleanup
+- Center text correct with padding
+- Center text correct with padding in recognition.py
+- Share image stats creation
+- Duplicate api stats
+- Wrong gitignore entry -> display readme image correctly
+- Reboot button
+- Pixoo settings page
+- Song length algorithm more robust
+- Not checking for song length correctly
+- Finally remove bug
+- I hate python identation
+- Correctly load device id and mac
+- Lyrics button
+- Lyrics button
+- Rework scraping
+- Try to fix lyrics
+- Daboard cosmetics
+- Daboard cosmetics 2.0
+- Error in js
+- Daboard cosmetics 3.0
+- Daboard cosmetics 4.0
+- Correctly load auto sleep
+- Canonical title for title variants
+- Canonical logic, score function
+- Update after fallback
+- Rework score system
+- Lock album
+- Bug if NONE
+- Api token and ip not in code
+- Config
+- Typo
+- Remove obsolete debug wav paht in audio settings
+- Expand genre blacklist
+- Track duration more stable for features
+- Fetch duration time w/o cache
+- Fallback timer for no duration found through APIs
+- Typo
+- Language
+- More minimalistic
+- Fix
+- Looks
+- Stats card height
+- Stats card height fr
+- Syntax error
+- Height of expanded cards
+- UI design scroll view
+- UI color input
+- Statistics mobile view
+- Prixoo brightness slider knob
+- Fallback image use button
+- UI polish
+- Useless intro cards
+- Frontend update
+- Fast pixo refresh
+- Adaptiva sampling
+- Adaptive sampling UI input field
+- Dicogs api token in .env instead of web ui
+- Guard watcher, better matching to discogs
+- Dicogs spin record
+- Display update
+- Mobile view color settings
+- Remove useless UI cards, more compact design
+- UI mobile navigation bar
+- Navigation alignment
+- Mobile nav bar margins and alignment
+- Top card in about
 - UI polish
 - Mobile UI bottom nav bar and settings
 - Mobile settings page
@@ -364,6 +534,7 @@
 
 ### Performance
 
+- Scrolling
 - Statistic page, blocking spotify and lastfm api calls
 - Pixoo skip identical frames
 - Logo compressed
@@ -371,338 +542,50 @@
 
 ### Refactoring
 
+- Refactoring, cleanup
+- Refactor
+- Refactor
+- Config loading
+- Main.py
+- Remove old dependencies and APIs
 - Folder structure web
 
 ### Documentation
 
-- Update readme
+- Update README.md
+- Add badges to README
+- Update Licence text in README
+- Update Licence text in README
+- Add custom pixel font to README
 - Update README
-
-### Build & Dependencies
-
-- Fix CI, profile auto wake
-
-### Testing
-
-- Fix CI tests
-- Fix CI
-
-### Fx
-
-- UI polish
-## [0.8] - 2026-08-01
-
-### Features
-
-- Inital discogs integration
-- Skip record indicatioN
-- Spin record feature
-- Invert automatic colors option
-
-### Bug Fixes
-
-- Dicogs api token in .env instead of web ui
-- Guard watcher, better matching to discogs
-- Dicogs spin record
-- Display update
-- Mobile view color settings
-- Remove useless UI cards, more compact design
-- UI mobile navigation bar
-- Navigation alignment
-- Mobile nav bar margins and alignment
-- Top card in about
-
-### Documentation
-
-- Update readme
-
-### Buid
-
-- Github CI
-## [0.7] - 2026-07-31
-
-### Features
-
-- ´sqllite database instead of json
-- Favicon
-- Inital UI upgrade
-- SSE realtime update
-- Adaptive recording
-
-### Bug Fixes
-
-- UI design scroll view
-- UI color input
-- Statistics mobile view
-- Prixoo brightness slider knob
-- Fallback image use button
-- UI polish
-- Useless intro cards
-- Frontend update
-- Fast pixo refresh
-- Adaptiva sampling
-- Adaptive sampling UI input field
-
-### Refactoring
-
-- Remove old dependencies and APIs
-
-### Documentation
-
 - Update README
-
-### Build & Dependencies
-
-- Conversion from json to db
-## [0.6] - 2026-05-05
-
-### Features
-
-- Logo as fallback
-
-### Bug Fixes
-
-- Language
-- More minimalistic
-- Fix
-- Looks
-- Stats card height
-- Stats card height fr
-- Syntax error
-- Height of expanded cards
-
-### Documentation
-
 - Update readme
-
-### Rmv
-
-- Useless cards
-## [0.5] - 2026-04-30
-
-### Features
-
-- Home assistant integration in web config editor
-- New logo
-- Web logo
-- New genre and album cover statistic
-- Spotify API for more accurate duration stats
-- New dasboard song card
-- Track and artist info in dashboard
-- New logo
-- Info stats
-
-### Bug Fixes
-
-- Config
-- Typo
-- Remove obsolete debug wav paht in audio settings
-- Expand genre blacklist
-- Track duration more stable for features
-- Fetch duration time w/o cache
-- Fallback timer for no duration found through APIs
-- Typo
-
-### Documentation
-
+- Update readme
 - Update readme
 - Try to fix logo in readme
 - Try to fix logo in readme
 - Update readme
 - Update readme
-## [0.4] - 2026-02-19
-
-### Features
-
-- Home assistant integration
-- Send dynamic background rgb to ha
-- Control HA integration from config
-
-### Bug Fixes
-
-- Correctly load auto sleep
-- Canonical title for title variants
-- Canonical logic, score function
-- Update after fallback
-- Rework score system
-- Lock album
-- Bug if NONE
-- Api token and ip not in code
-
-### Refactoring
-
-- Main.py
-
-### Documentation
-
 - Update readme
-## [0.3] - 2025-12-16
-
-### Features
-
-- Inital dashboard feature
-- Html and js
-- Settings, cleaner look
-- Cosmetics
-- Upload images
-- Fallback image handler
-- New fallback folder
-- Turn app on/off
-- Cleaner look
-- Cleaner look
-- Stats, about page
-- Initalize python project
-- Support/social links
-- Pixoo settings
-- Expandable stat cards
-- Share buttons stats
-- Auto sleep
-- Save amount of minutes listened to music
-- Lyrics button
-- Genius api via scraping
-
-### Bug Fixes
-
-- Missing import in main
-- Forgor main
-- Dashboard
-- Vinylpi side: udpate cover and album
-- Sidebar
-- Reload config after updating through web interface
-- Config update durin song
-- Update fallack image
-- Fallback image rotation, folder
-- Language de->en
-- Small lang err
-- Wrong pic ID in HTTP request
-- Small language error, default reset value
-- Relative links
-- Refactor css
-- Album counter
-- Import
-- Duplicate api config post
-- Relative imports
-- Imports, mobile view
-- Typo
-- Rmv overkill gunicorn
-- Correct call of main due to package
-- Statistics style (overflow)
-- Relative import for python project
-- Robust song statistics, cleanup
-- Center text correct with padding
-- Center text correct with padding in recognition.py
-- Share image stats creation
-- Duplicate api stats
-- Wrong gitignore entry -> display readme image correctly
-- Reboot button
-- Pixoo settings page
-- Song length algorithm more robust
-- Not checking for song length correctly
-- Finally remove bug
-- I hate python identation
-- Correctly load device id and mac
-- Lyrics button
-- Lyrics button
-- Rework scraping
-- Try to fix lyrics
-- Daboard cosmetics
-- Daboard cosmetics 2.0
-- Error in js
-- Daboard cosmetics 3.0
-- Daboard cosmetics 4.0
-
-### Refactoring
-
-- Refactor
-- Refactor
-- Config loading
-
-### Documentation
-
-- Update README
 - Update README
 - Update readme
+- Update readme
+- Update README
 
 ### Build & Dependencies
 
 - Update requirements
 - Python version for audiooop-lts
 - Update requirements
+- Conversion from json to db
+- Fix CI, profile auto wake
 
 ### Testing
 
 - Boost send gif performance
-
-### Rmv
-
-- Obsolete share button
-## [0.2] - 2025-12-05
-
-### Features
-
-- Real life example image for README.md
-- Custom font
-- Dynmaic text color
-
-### Bug Fixes
-
-- Synchronize text marquee
-- Synchronize scroll text
-- Bump default failures to 3
-
-### Performance
-
-- Scrolling
-
-### Documentation
-
-- Add badges to README
-- Update Licence text in README
-- Update Licence text in README
-- Add custom pixel font to README
-## [0.1] - 2025-12-01
-
-### Features
-
-- Search for device name in pixoo_discovery.py
-- Marquee
-- Dynamic bg
-- Asynchron recognition and gui
-- Fallback image
-- Fallback tolerance
-- Assets folder
-
-### Bug Fixes
-
-- Argument error, module version
-- Save found IP adress
-- PixooClient' object has no attribute 'auto_reset_gif_id
-- Obsolete imports from divoom_api.py
-- Text height
-- Image layouts
-- Except block fonts
-- Font calculation
-- Parameter mismatch
-- No gui thread when song didn't change
-- No update after pausing song
-- Config cleanup
-- Comments
-- Config error
-- Tuple cast
-- Config output -> debug path
-- Ip checks, logs
-- Error pulling cover
-- Missing :
-- Obsolete config entry
-- Fallback image suffix
-
-### Refactoring
-
-- Refactoring, cleanup
-
-### Documentation
-
-- Update README.md
+- Fix CI tests
+- Fix CI
+- Remove ai slop specific tests, test core functionality instead
 
 ### Maintenance
 
@@ -711,3 +594,16 @@
 ### Reverts
 
 - Revert
+
+### Rmv
+
+- Obsolete share button
+- Useless cards
+
+### Buid
+
+- Github CI
+
+### Fx
+
+- UI polish

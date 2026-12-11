@@ -1,0 +1,324 @@
+.record-shelf {
+    --cover-size: min(390px, 61vw, max(194px, 52svh));
+    --shelf-inset: clamp(16px, 4vw, 56px);
+    display: flex;
+    min-height: 100svh;
+    flex-direction: column;
+    padding: max(18px, env(safe-area-inset-top)) 0 max(18px, env(safe-area-inset-bottom));
+    background: radial-gradient(ellipse at 50% 44%, #25222d 0%, var(--bg) 67%);
+}
+
+.record-shelf [hidden] { display: none; }
+
+.record-shelf-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "title filters close";
+    align-items: center;
+    gap: 16px;
+    padding-inline: var(--shelf-inset);
+}
+
+.record-shelf-header h1 {
+    grid-area: title;
+    margin: 0;
+    font-size: clamp(15px, 3vw, 26px);
+    line-height: 1.5;
+}
+
+.record-shelf-filters {
+    grid-area: filters;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+}
+.record-shelf-filters label { display: grid; gap: 3px; min-width: 0; color: var(--muted); font-size: 12px; }
+.record-shelf-filters select {
+    min-height: 36px;
+    max-width: min(230px, 34vw);
+    padding: 5px 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+}
+.record-shelf-close { grid-area: close; justify-self: end; }
+
+.record-shelf-close, .record-shelf-arrow {
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: 50%;
+    background: var(--surface-2);
+    color: var(--text);
+    text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.record-shelf-close svg, .record-shelf-arrow svg, .record-shelf-play svg, .record-shelf-help svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.record-shelf-close:hover, .record-shelf-arrow:hover:not(:disabled) {
+    background: var(--surface-3);
+    color: var(--yellow);
+}
+
+.record-shelf :focus-visible { outline: 2px solid var(--yellow); outline-offset: -2px; }
+
+.record-shelf-gallery {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.record-shelf-stage { position: relative; }
+
+.record-shelf-scroll {
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+    touch-action: pan-x pan-y;
+    cursor: grab;
+}
+
+.record-shelf-scroll:focus-visible { outline: none; }
+.record-shelf-scroll:focus-visible .record-shelf-cover[aria-current] {
+    outline: 2px solid var(--yellow);
+    outline-offset: 3px;
+}
+
+.record-shelf-scroll.is-dragging, .record-shelf-scroll.is-dragging button { cursor: grabbing; }
+
+.record-shelf-track {
+    position: relative;
+    height: calc(var(--cover-size) + clamp(48px, 9svh, 92px));
+}
+
+.record-shelf-cover {
+    position: absolute;
+    top: 50%;
+    width: var(--cover-size);
+    height: var(--cover-size);
+    display: block;
+    padding: 0;
+    border: 0;
+    border-radius: clamp(12px, 3vw, 22px);
+    background: transparent;
+    box-shadow: none;
+    isolation: isolate;
+    transition: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.record-shelf-cover:hover { background: transparent; }
+
+/* Preserve the shelf position while a pointer holds the button down. */
+.record-shelf-cover, .record-shelf-cover:active {
+    transform: translate(-50%, -50%) scale(var(--scale)) perspective(800px) rotateY(var(--angle));
+}
+
+.record-shelf-turner, .record-shelf-face {
+    display: block;
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+}
+
+.record-shelf-turner {
+    perspective: 850px;
+    pointer-events: none;
+}
+
+.record-shelf-face {
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 16px 42px #0008;
+}
+
+/* Swap faces at the edge. The displayed side is flat at rest, and the
+   hidden side cannot show through where the neighboring sleeves overlap. */
+.record-shelf-front,
+.record-shelf-cover[aria-pressed="true"] .record-shelf-back {
+    visibility: visible;
+    transform: none;
+    transition: transform 210ms ease-out 210ms, visibility 0s 210ms;
+}
+
+.record-shelf-back,
+.record-shelf-cover[aria-pressed="true"] .record-shelf-front {
+    visibility: hidden;
+    transform: rotateY(var(--shelf-edge-angle));
+    transition: transform 210ms ease-in, visibility 0s 210ms;
+}
+
+.record-shelf-front {
+    --shelf-edge-angle: 90deg;
+    background:
+        repeating-radial-gradient(circle, transparent 0 7px, #ffffff0f 8px 9px, transparent 10px 11px),
+        var(--surface-2);
+}
+
+.record-shelf-front img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+}
+
+.record-shelf-back {
+    --shelf-edge-angle: -90deg;
+    padding: clamp(11px, 1.7vw, 24px);
+    text-align: left;
+    background: linear-gradient(140deg, #332839, #1d1b25 72%);
+    color: var(--text);
+    font-size: clamp(13px, 1.25vw, 16px);
+    font-weight: 560;
+    line-height: 1.24;
+    overflow-wrap: anywhere;
+}
+
+.record-shelf-pressing-heading {
+    display: block;
+    padding: 0 24px 6px 0;
+    border-bottom: 1px solid var(--border-strong);
+    color: var(--yellow);
+    font-size: clamp(10px, 1vw, 13px);
+    font-weight: 750;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+
+.record-shelf-pressing-data { display: grid; gap: clamp(4px, .7vw, 10px); margin-top: 6px; }
+.record-shelf-pressing-row { display: block; }
+.record-shelf-pressing-label { display: block; color: var(--muted); font-size: .83em; }
+.record-shelf-pressing-value { display: block; }
+
+.record-shelf-flip-icon {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: #141218bf;
+    color: #f7f1ff;
+    pointer-events: none;
+}
+
+.record-shelf-cover[aria-current="true"] .record-shelf-flip-icon { display: grid; }
+.record-shelf-flip-icon svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.record-shelf-announcement {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .record-shelf-face,
+    .record-shelf-cover[aria-pressed="true"] .record-shelf-face { transition: none; }
+}
+
+.record-shelf-arrow {
+    position: absolute;
+    top: 50%;
+    z-index: 20;
+    transform: translateY(-50%);
+}
+
+#shelf-prev { left: var(--shelf-inset); }
+#shelf-next { right: var(--shelf-inset); }
+.record-shelf-arrow:disabled { visibility: hidden; }
+
+.record-shelf-caption, .record-shelf-state {
+    width: min(42rem, 100%);
+    margin-inline: auto;
+    padding-inline: 20px;
+    text-align: center;
+}
+
+.record-shelf-caption h2 { margin: 12px 0 2px; font-size: clamp(22px, 4vw, 36px); line-height: 1.15; overflow-wrap: anywhere; }
+.record-shelf-caption p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.record-shelf-play-row { position: relative; display: inline-flex; align-items: center; margin: 16px 0 0; }
+.record-shelf-play { display: inline-flex; align-items: center; gap: 8px; }
+.record-shelf-play svg { fill: currentColor; }
+.record-shelf-help {
+    position: absolute;
+    left: calc(100% + 4px);
+    display: grid;
+    place-items: center;
+    width: 40px;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--muted);
+}
+.record-shelf-help:hover, .record-shelf-help[aria-expanded="true"] { color: var(--text); background: transparent; }
+.record-shelf-caption .record-shelf-hint {
+    visibility: hidden;
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 7px);
+    z-index: 25;
+    width: min(280px, calc(100vw - 32px));
+    padding: 8px 10px;
+    transform: translateX(-50%);
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    background: var(--surface-3);
+    box-shadow: 0 8px 24px #0006;
+    color: var(--text);
+    font-size: 13px;
+    pointer-events: none;
+}
+.record-shelf-play:focus-visible ~ .record-shelf-hint,
+.record-shelf-help[aria-expanded="true"] ~ .record-shelf-hint { visibility: visible; }
+@media (hover: hover) {
+    .record-shelf-play-row:hover .record-shelf-hint { visibility: visible; }
+}
+.record-shelf-caption .record-shelf-position { margin-top: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.record-shelf-state { margin-block: 0 auto; color: var(--muted); }
+.record-shelf-gallery:not([hidden]) + .record-shelf-state { margin-bottom: 0; }
+.record-shelf-state p:empty { display: none; }
+.record-shelf-state p { margin: 8px 0; }
+.record-shelf-state a { color: var(--yellow); }
+
+@media (max-width: 560px) {
+    .record-shelf { --shelf-inset: 14px; --cover-size: min(68vw, max(194px, 48svh)); }
+    .record-shelf-header { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title close" "filters filters"; gap: 8px; }
+    .record-shelf-filters select { max-width: 48vw; }
+    .record-shelf-arrow { width: 40px; height: 40px; min-height: 40px; }
+}

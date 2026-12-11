@@ -23,6 +23,7 @@ pub(super) struct Capture<'a> {
     pub audio: &'a AudioService,
     pub services: &'a Services,
     pub last: Option<&'a Track>,
+    pub selected_release: Option<i64>,
     pub seconds: f64,
     pub next: tokio::time::Instant,
     pub calibrating: bool,
@@ -37,6 +38,7 @@ impl Capture<'_> {
             audio: audio_service,
             services: s,
             last,
+            selected_release,
             seconds,
             next,
             calibrating,
@@ -92,7 +94,13 @@ impl Capture<'_> {
             );
         }
         if let Some(t) = &mut track {
-            if let Err(e) = s.discogs.enrich(t, cfg, last) {
+            let discogs_match = if selected_release.is_some() {
+                s.discogs
+                    .enrich_with_selection(t, cfg, last, selected_release)
+            } else {
+                s.discogs.enrich(t, cfg, last)
+            };
+            if let Err(e) = discogs_match {
                 // Matching is optional enrichment. Never discard a valid
                 // Shazam result because the local Discogs database failed.
                 s.db.log("WARNING", &format!("Discogs matching unavailable: {e}"));

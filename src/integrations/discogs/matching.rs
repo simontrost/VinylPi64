@@ -332,6 +332,7 @@ pub(super) struct MatchEvidence {
     pub(super) album: f64,
     pub(super) sequence: bool,
     pub(super) performance_alias: bool,
+    duration_conflict: bool,
     pub(super) score: f64,
 }
 
@@ -380,6 +381,28 @@ impl MatchContext<'_> {
             return Some((album, adjacent));
         }
         None
+    }
+
+    pub(super) fn supports_selected_release(&self, row: &Value, evidence: MatchEvidence) -> bool {
+        if evidence.artist < 0.98
+            || evidence.duration_conflict
+            || (evidence.title != 1. && !evidence.performance_alias)
+        {
+            return false;
+        }
+        let release = row["release_title"].as_str().unwrap_or_default();
+        let recording = self.performance_title.as_ref().map(|(_, kind)| *kind);
+        let release_kind = release_performance(release);
+        if recording.is_some()
+            && recording != release_kind
+            && !(recording == Some(Performance::Live)
+                && release_kind == Some(Performance::Unplugged)
+                && evidence.album >= 0.90)
+        {
+            return false;
+        }
+        evidence.album >= 0.90
+            || (self.album.is_empty() && (release_kind.is_none() || recording == release_kind))
     }
 
     pub(super) fn score(&self, row: &Value) -> std::result::Result<MatchEvidence, &'static str> {
@@ -458,6 +481,7 @@ impl MatchContext<'_> {
             album,
             sequence,
             performance_alias,
+            duration_conflict: duration_adjustment < 0.,
             score,
         })
     }

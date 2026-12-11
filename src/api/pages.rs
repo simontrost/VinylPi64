@@ -31,13 +31,14 @@ pub(super) async fn page(State(app): State<Arc<App>>, request: Request) -> ApiRe
 }
 pub(super) async fn events(State(app): State<Arc<App>>) -> Response {
     let cancel = app.cancel.clone();
-    let stream = WatchStream::new(app.engine.status.subscribe())
+    let engine = app.engine.clone();
+    let stream = WatchStream::new(engine.status.subscribe())
         .take_until(cancel.cancelled_owned())
-        .map(|v| {
+        .map(move |v| {
             Ok::<_, std::convert::Infallible>(
                 Event::default()
                     .event("status")
-                    .data(super::playback::status_snapshot(v).to_string())
+                    .data(super::playback::status_snapshot(v, &engine).to_string())
                     .retry(Duration::from_secs(2)),
             )
         });

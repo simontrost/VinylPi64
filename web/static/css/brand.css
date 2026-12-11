@@ -199,6 +199,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 
 .header-logo-link,
 .dashboard-recent-link,
+.record-shelf-link,
 .random-record-trigger,
 .stats-library-link {
     display: inline-flex;
@@ -228,12 +229,14 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 }
 
 .random-record-trigger,
+.record-shelf-link,
 #stats-library-link {
     color: var(--pink);
 }
 
 .header-logo-link svg,
 .dashboard-recent-link svg,
+.record-shelf-link svg,
 .random-record-trigger svg,
 .stats-library-link svg {
     width: 22px;
@@ -247,6 +250,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 
 .header-logo-link:hover,
 .dashboard-recent-link:hover,
+.record-shelf-link:hover,
 .stats-library-link:hover,
 .random-record-trigger:hover:not(:disabled) {
     background: var(--surface-3);

@@ -3,6 +3,8 @@ function renderEmptyStatus(message = "No recognized song yet") {
     updateCurrentTrack({ source: "off" });
     currentTrackKey = "";
     updatePlayback({ source: "off" });
+    renderRecordHint({});
+    renderMatchedPressing({});
     setText("now-playing-label", "Now playing");
     setText("song-artist", "");
     setText("song-title", message);
@@ -41,6 +43,8 @@ function renderStatus(status) {
     updateCurrentTrack(status);
     currentTrackKey = getTrackKey();
     updatePlayback(status);
+    renderRecordHint(status);
+    renderMatchedPressing(status);
 
     const isOff = CURRENT_TRACK.source === "off";
     if (isOff) {
@@ -90,6 +94,52 @@ function renderStatus(status) {
         songCard.style.setProperty("--song-bg", color);
     }
 }
+
+function renderMatchedPressing(status) {
+    const panel = document.getElementById("matched-pressing");
+    if (!panel) return;
+    const id = status.source === "vinyl" ? status.discogs_release_id : null;
+    panel.classList.toggle("hidden", !id);
+    if (!id) return;
+    document.getElementById("matched-pressing-link").href =
+        `https://www.discogs.com/release/${encodeURIComponent(id)}`;
+    setText("matched-pressing-meta",
+        [status.discogs_year, status.discogs_label, status.discogs_catalog_number].filter(Boolean).join(" · "));
+}
+
+function renderRecordHint(status) {
+    const container = document.getElementById("selected-record");
+    if (!container) return;
+    const selected = status.selected_record;
+    container.classList.toggle("hidden", !selected);
+    if (!selected) return;
+
+    const matched = status.is_playing && status.discogs_release_id === selected.release_id;
+    const state = document.getElementById("selected-record-state");
+    const title = document.getElementById("selected-record-title");
+    const stateLabel = matched ? "Selected pressing" : "Recognition hint";
+    const titleLabel = [selected.title, selected.artist].filter(Boolean).join(" — ");
+    if (state.textContent !== stateLabel) state.textContent = stateLabel;
+    if (title.textContent !== titleLabel) title.textContent = titleLabel;
+}
+
+document.getElementById("selected-record-clear")?.addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    const feedback = document.getElementById("selected-record-error");
+    button.disabled = true;
+    feedback.classList.add("hidden");
+    try {
+        const response = await fetch("/api/discogs/selection", { method: "DELETE" });
+        if (!response.ok) throw new Error("Could not clear the selected record.");
+        await loadStatus();
+        document.getElementById("record-shelf-link")?.focus();
+    } catch (error) {
+        feedback.textContent = error.message || "Could not clear the selected record.";
+        feedback.classList.remove("hidden");
+    } finally {
+        button.disabled = false;
+    }
+});
 
 async function loadStatus() {
     try {

@@ -107,6 +107,16 @@ impl Discogs {
         Ok(Some(track))
     }
     pub fn enrich(&self, t: &mut Track, cfg: &Config, previous: Option<&Track>) -> Result<()> {
+        self.enrich_with_selection(t, cfg, previous, None)
+    }
+
+    pub(crate) fn enrich_with_selection(
+        &self,
+        t: &mut Track,
+        cfg: &Config,
+        previous: Option<&Track>,
+        selected_release: Option<i64>,
+    ) -> Result<()> {
         if !cfg.discogs.enabled {
             return Ok(());
         };
@@ -154,7 +164,11 @@ impl Discogs {
                 let album = album_similarity(&wanted_album, row["title"].as_str().unwrap_or(""));
                 // Include compilations via the album path; the individual track's
                 // artist is checked below, not assumed from the release artist.
-                (Some(id) == old_id || artist >= 0.90 || album >= 0.90).then_some(id)
+                (Some(id) == old_id
+                    || Some(id) == selected_release
+                    || artist >= 0.90
+                    || album >= 0.90)
+                    .then_some(id)
             })
             .collect::<Vec<_>>();
         let track_artists = self
@@ -195,8 +209,21 @@ impl Discogs {
         let accepted = best
             .is_some_and(|(_, evidence)| evidence.score >= cfg.discogs.min_match_confidence)
             && !ambiguous;
+        // A selected pressing breaks ties only between tracks supported by
+        // the fingerprint result. Normal matching remains the fallback.
+        let mut selected = ranked.iter().filter(|(row, evidence)| {
+            selected_release.is_some()
+                && row["release_id"].as_i64() == selected_release
+                && evidence.score >= cfg.discogs.min_match_confidence
+                && context.supports_selected_release(row, *evidence)
+        });
+        let preferred = selected
+            .next()
+            .filter(|(_, best)| !selected.any(|(_, other)| ambiguous_match(*best, *other)));
         if cfg.debug.logs && tracing::enabled!(tracing::Level::TRACE) {
-            let reason = if best.is_none() {
+            let reason = if preferred.is_some() {
+                "selected pressing supported"
+            } else if best.is_none() {
                 "no eligible candidate"
             } else if ambiguous {
                 "ambiguous candidates"
@@ -210,7 +237,7 @@ impl Discogs {
                 row["release_id"], row["track_index"], row["release_title"], row["title"],
                 e.title, e.artist, e.album, e.sequence, e.performance_alias, e.score
             )).collect::<Vec<_>>().join("; ");
-            let rejected_artists = if accepted {
+            let rejected_artists = if accepted || preferred.is_some() {
                 String::new()
             } else {
                 matches
@@ -252,8 +279,8 @@ impl Discogs {
                 cfg.discogs.min_match_confidence
             );
         }
-        let chosen = best
-            .filter(|_| accepted)
+        let chosen = preferred
+            .or(best.filter(|_| accepted))
             .map(|(row, e)| (*row, e.score, e.title < 1. && !e.performance_alias));
         if let Some((v, score, was_typo)) = chosen {
             let id = v["release_id"].as_i64().context("Release id")?;
@@ -312,8 +339,14 @@ impl Discogs {
                 t.extra.insert(format!("discogs_{a}"), value.clone());
             }
             t.extra.insert("discogs_confidence".into(), json!(score));
-            t.extra
-                .insert("discogs_match_source".into(), json!("collection"));
+            t.extra.insert(
+                "discogs_match_source".into(),
+                json!(if preferred.is_some() {
+                    "selected_release"
+                } else {
+                    "collection"
+                }),
+            );
             t.extra
                 .insert("discogs_track_count".into(), json!(all.len()));
             let side_tracks = all

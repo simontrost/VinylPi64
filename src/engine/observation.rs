@@ -256,8 +256,14 @@ impl Engine {
                             p.visible = false;
                             p.chain_allowed = false;
                         }
-                        let changed =
-                            was_predicted || last.as_ref().is_none_or(|old| old.identity() != id);
+                        let changed = was_predicted
+                            || last.as_ref().is_none_or(|old| {
+                                old.identity() != id
+                                    || (t.extra.get("discogs_match_source").and_then(Value::as_str)
+                                        == Some("selected_release")
+                                        && old.extra.get("discogs_release_id")
+                                            != t.extra.get("discogs_release_id"))
+                            });
                         // Do not discard the restart guard because
                         // of one stray Shazam match. A *different* song
                         // must reach the usual confirmation threshold.

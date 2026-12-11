@@ -15,7 +15,7 @@ use crate::{
     audio::service::AudioService,
     config::ConfigStore,
     db::Db,
-    discogs::Discogs,
+    discogs::{Discogs, SelectedRecord},
     display::{Content, Display},
     metadata::Metadata,
     model::{Mode, Track},
@@ -54,15 +54,23 @@ enum EngineEvent {
     ConfigChanged,
     CalibrationChanged,
     PowerOff,
+    RecordSelectionExpired,
     Observation(Box<Result<Observation>>),
 }
+enum CommandAction {
+    Source(Mode),
+    SpotifyAccount(String, bool),
+    SelectRecord(i64),
+    ClearRecord,
+}
+
 pub struct ModeCommand {
-    mode: Mode,
-    account_change: Option<(String, bool)>,
+    action: CommandAction,
     reply: oneshot::Sender<Result<()>>,
 }
 pub struct Engine {
     commands: mpsc::Sender<ModeCommand>,
+    record_selection: watch::Sender<Option<(SelectedRecord, tokio::time::Instant)>>,
     pub status: watch::Sender<Value>,
     pub mode: watch::Sender<Mode>,
     pub(crate) audio_service: Arc<AudioService>,
@@ -86,6 +94,7 @@ impl Engine {
         (
             Arc::new(Self {
                 commands: tx,
+                record_selection: watch::channel(None).0,
                 status,
                 mode,
                 audio_service: AudioService::new(),
@@ -101,28 +110,53 @@ impl Engine {
             mode == Mode::Off || self.audio_service.calibration.borrow().is_none(),
             "Finish audio calibration before starting recognition"
         );
+        self.send(CommandAction::Source(mode)).await
+    }
+    pub async fn change_spotify_account(&self, id: String, disconnect: bool) -> Result<()> {
+        self.send(CommandAction::SpotifyAccount(id, disconnect))
+            .await
+    }
+    pub(crate) async fn select_record(&self, release_id: i64) -> Result<()> {
+        self.send(CommandAction::SelectRecord(release_id)).await
+    }
+    pub(crate) async fn clear_record(&self) -> Result<()> {
+        self.send(CommandAction::ClearRecord).await
+    }
+    async fn send(&self, action: CommandAction) -> Result<()> {
         let (tx, rx) = oneshot::channel();
         self.commands
-            .send(ModeCommand {
-                mode,
-                account_change: None,
-                reply: tx,
-            })
+            .send(ModeCommand { action, reply: tx })
             .await
             .context("Recognition engine stopped")?;
         rx.await.context("Recognition engine stopped")?
     }
-    pub async fn change_spotify_account(&self, id: String, disconnect: bool) -> Result<()> {
-        let (tx, rx) = oneshot::channel();
-        self.commands
-            .send(ModeCommand {
-                mode: self.get_mode(),
-                account_change: Some((id, disconnect)),
-                reply: tx,
-            })
-            .await
-            .context("Recognition engine stopped")?;
-        rx.await.context("Recognition engine stopped")?
+    pub(crate) fn selected_record(&self) -> Option<SelectedRecord> {
+        self.record_selection
+            .borrow()
+            .as_ref()
+            .filter(|(_, deadline)| *deadline > tokio::time::Instant::now())
+            .map(|(record, _)| record.clone())
+    }
+    fn forget_record(&self) {
+        if self.record_selection.send_replace(None).is_some() {
+            self.status.send_modify(|_| {});
+        }
+    }
+    async fn start_record(&self, id: i64, s: &Services) -> Result<()> {
+        ensure!(
+            self.audio_service.calibration.borrow().is_none(),
+            "Finish audio calibration before starting recognition"
+        );
+        ensure!(
+            s.config.get().discogs.enabled,
+            "Enable Discogs matching in Settings"
+        );
+        let record = s.discogs.selectable_record(id)?;
+        self.change(Mode::Vinyl, s).await?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(60 * 60);
+        self.record_selection.send_replace(Some((record, deadline)));
+        self.status.send_modify(|_| {});
+        Ok(())
     }
     fn clear_side_flip(&self, s: &Services) {
         let mut v = self.status.borrow().clone();
@@ -394,6 +428,13 @@ impl Engine {
             {
                 p.chain_allowed = false;
             }
+            let (selected_release, selection_deadline) = self
+                .record_selection
+                .borrow()
+                .as_ref()
+                .map_or((None, None), |(record, deadline)| {
+                    (Some(record.release_id), Some(*deadline))
+                });
             let seconds = standby::sample_seconds(&cfg, mode, failures);
             // Keep the in-flight capture alive when the fallback deadline expires.
             // In particular, do not restart progressive collection at the deadline.
@@ -404,6 +445,7 @@ impl Engine {
                     audio: &audio_service,
                     services: &s,
                     last: last.as_ref(),
+                    selected_release,
                     seconds,
                     next,
                     calibrating,
@@ -425,6 +467,9 @@ impl Engine {
                         command = commands.recv() => break EngineEvent::Command(command),
                         _ = config_rx.changed() => break EngineEvent::ConfigChanged,
                         _ = calibration_rx.changed() => break EngineEvent::CalibrationChanged,
+                        _ = tokio::time::sleep_until(selection_deadline.unwrap_or(next)), if selection_deadline.is_some() => {
+                            break EngineEvent::RecordSelectionExpired;
+                        }
                         result = analysis_rx.wait_for(|x| (sleep_allowed && x.power_off_for(&cfg.behavior))
                             || (runout_shown && x.state != AudioState::Runout)), if sleep_allowed || runout_shown => {
                             match result {
@@ -459,11 +504,15 @@ impl Engine {
             };
             match event {
                 EngineEvent::Stop => break,
+                EngineEvent::RecordSelectionExpired => self.forget_record(),
                 EngineEvent::ConfigChanged => {
                     wake.above = 0.;
                     wake.below = 0.;
                     // Re-evaluate wake enable/device settings immediately.
                     let updated = s.config.get();
+                    if !updated.discogs.enabled {
+                        self.forget_record();
+                    }
                     if runout_shown
                         && (!updated.behavior.runout_enabled
                             || !updated.discogs.enabled
@@ -523,31 +572,51 @@ impl Engine {
                 }
                 EngineEvent::Command(command) => {
                     let Some(command) = command else { break };
-                    let mut target = command.mode;
-                    let mut changed = target != mode;
-                    let result = if let Some((id, disconnect)) = command.account_change {
-                        target = mode;
-                        changed = false;
-                        match s.spotify.change_account(&id, disconnect).await {
-                            Ok(active_changed) if active_changed && mode == Mode::Spotify => {
-                                changed = true;
-                                if s.spotify.active_account().ok().flatten().is_none() {
-                                    target = Mode::Off;
-                                    self.change(target, &s).await
-                                } else {
-                                    self.waiting(
-                                        Mode::Spotify,
-                                        s.db.last_status(Mode::Spotify).ok().flatten(),
-                                    );
-                                    s.display.show(Content::Fallback(false));
-                                    Ok(())
-                                }
+                    let mut target = mode;
+                    let mut changed = false;
+                    let result = match command.action {
+                        CommandAction::Source(source) => {
+                            target = source;
+                            changed = target != mode;
+                            let result = self.change(target, &s).await;
+                            if result.is_ok() && target != Mode::Vinyl {
+                                self.forget_record();
                             }
-                            Ok(_) => Ok(()),
-                            Err(e) => Err(e),
+                            result
                         }
-                    } else {
-                        self.change(target, &s).await
+                        CommandAction::SpotifyAccount(id, disconnect) => {
+                            match s.spotify.change_account(&id, disconnect).await {
+                                Ok(active_changed) if active_changed && mode == Mode::Spotify => {
+                                    changed = true;
+                                    if s.spotify.active_account().ok().flatten().is_none() {
+                                        target = Mode::Off;
+                                        self.change(target, &s).await
+                                    } else {
+                                        self.waiting(
+                                            Mode::Spotify,
+                                            s.db.last_status(Mode::Spotify).ok().flatten(),
+                                        );
+                                        s.display.show(Content::Fallback(false));
+                                        Ok(())
+                                    }
+                                }
+                                Ok(_) => Ok(()),
+                                Err(e) => Err(e),
+                            }
+                        }
+                        CommandAction::SelectRecord(id) => {
+                            target = Mode::Vinyl;
+                            changed = target != mode;
+                            let result = self.start_record(id, &s).await;
+                            if result.is_ok() {
+                                next = tokio::time::Instant::now();
+                            }
+                            result
+                        }
+                        CommandAction::ClearRecord => {
+                            self.forget_record();
+                            Ok(())
+                        }
                     };
                     if result.is_ok() && changed {
                         resume = match PlaybackResume::from_db(&s.db, target) {

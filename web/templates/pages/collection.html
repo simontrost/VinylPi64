@@ -1,0 +1,76 @@
+{% extends "layouts/base.html" %}
+
+{% block title %}Record Shelf · VinylPi64{% endblock %}
+{% block navigation %}{% endblock %}
+
+{% block page_styles %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/collection.css') }}?v=4">
+{% endblock %}
+{% block page_scripts %}
+    <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=4" defer></script>
+{% endblock %}
+
+{% block content %}
+<main class="record-shelf">
+    <header class="record-shelf-header">
+        <h1 class="pixel-title">Record Shelf</h1>
+        <div class="record-shelf-filters">
+            <label>
+                <span>Discogs folder</span>
+                <select id="shelf-folder" disabled><option value="0">All records</option></select>
+            </label>
+            <label>
+                <span>Order</span>
+                <select id="shelf-order" disabled>
+                    <option value="alphabetical">Artist A–Z</option>
+                    <option value="shuffle">Shuffle</option>
+                </select>
+            </label>
+        </div>
+        <a href="/" class="record-shelf-close" aria-label="Close Record Shelf" title="Back to dashboard">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </a>
+    </header>
+
+    <div id="shelf-gallery" class="record-shelf-gallery" hidden>
+        <div class="record-shelf-stage">
+            <div id="shelf-scroll" class="record-shelf-scroll" tabindex="0" role="region" aria-label="Browse records"
+                 aria-keyshortcuts="ArrowLeft ArrowRight Home End Enter Space Escape">
+                <div id="shelf-track" class="record-shelf-track"></div>
+            </div>
+            <button type="button" class="record-shelf-arrow" id="shelf-prev" aria-label="Previous record">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+            </button>
+            <button type="button" class="record-shelf-arrow" id="shelf-next" aria-label="Next record">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+            </button>
+        </div>
+
+        <span id="shelf-pressing-announcement" class="record-shelf-announcement" role="status"></span>
+        <div class="record-shelf-caption">
+            <div aria-live="polite" aria-atomic="true" id="shelf-caption">
+                <h2 id="shelf-title"></h2>
+                <p id="shelf-artist"></p>
+            </div>
+            <div class="record-shelf-play-row">
+                <button type="button" class="btn-primary record-shelf-play" id="shelf-play" aria-describedby="shelf-play-hint">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 12 7-12 7z"/></svg>
+                    <span>Play record</span>
+                </button>
+                <button type="button" class="record-shelf-help" id="shelf-play-help"
+                        aria-label="About Play record" aria-controls="shelf-play-hint" aria-expanded="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".7" fill="currentColor"/></svg>
+                </button>
+                <p id="shelf-play-hint" class="record-shelf-hint" role="tooltip">Put the record on your turntable. VinylPi64 will use this pressing as a recognition hint.</p>
+            </div>
+            <p id="shelf-position" class="record-shelf-position"></p>
+        </div>
+    </div>
+
+    <div class="record-shelf-state">
+        <p id="shelf-message" role="status">Loading your Discogs collection…</p>
+        <button type="button" id="shelf-retry" hidden>Try again</button>
+        <a href="/settings.html#section-discogs" id="shelf-settings" hidden>Open Discogs settings</a>
+    </div>
+</main>
+{% endblock %}

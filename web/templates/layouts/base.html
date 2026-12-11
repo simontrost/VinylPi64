@@ -12,13 +12,13 @@
     <meta name="theme-color" content="#151518">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}?v=20261123-sliderfix">
     {% block page_styles %}{% endblock %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/brand.css') }}?v=20261203-section-spacing">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/brand.css') }}?v=20261211-shelf2">
     <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
     <script src="{{ url_for('static', filename='js/logs_nav.js') }}?v=20261022-logs" defer></script>
     {% block page_scripts %}{% endblock %}
 </head>
 <body>
-    {% include "components/navigation.html" %}
+    {% block navigation %}{% include "components/navigation.html" %}{% endblock %}
     {% block content %}{% endblock %}
 </body>
 </html>

@@ -96,6 +96,114 @@ async fn core_contracts() {
 }
 
 #[tokio::test]
+async fn record_shelf_reads_cached_collection_and_validates_selection() {
+    let (_tmp, server) = app().await;
+    assert_eq!(get(&server, "/collection.html").await.0, StatusCode::OK);
+    let (_, empty) = get(&server, "/api/discogs/collection").await;
+    assert_eq!(empty["records"], json!([]));
+    server
+        .db
+        .with(|conn| {
+            conn.execute_batch(
+                "INSERT INTO discogs_releases(release_id,title,artist,cover_url,thumb_url,folder_id)
+                 VALUES (9,'First record','Alpha','','https://example.test/cover.jpg',4),
+                        (2,'Another record','Zulu',NULL,NULL,NULL);
+                 INSERT INTO discogs_folders(folder_id,username,name,fetched_at)
+                 VALUES (4,'example','Jazz',1);",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let (status, data) = get(&server, "/api/discogs/collection").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(data["records"][0]["release_id"], 9);
+    assert_eq!(
+        data["records"][0]["cover_url"],
+        "https://example.test/cover.jpg"
+    );
+    assert_eq!(data["records"][1]["release_id"], 2);
+    assert_eq!(data["records"][0]["folder_id"], 4);
+    assert_eq!(data["records"][1]["folder_id"], 0);
+    let (status, folders) = get(&server, "/api/discogs/folders").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        folders["folders"][1],
+        json!({"id":4,"name":"Jazz","count":1})
+    );
+
+    server
+        .config
+        .update(json!({"discogs":{"enabled":true}}), false)
+        .unwrap();
+    for release_id in [0, 9, 999] {
+        let (status, _) = post(
+            &server,
+            "/api/discogs/selection",
+            json!({ "release_id": release_id }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    let (_, state) = get(&server, "/api/status").await;
+    assert_eq!(state["selected_record"], Value::Null);
+    assert_eq!(state["source"], "off");
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn record_shelf_pressing_uses_cached_release_and_falls_back_to_collection_fields() {
+    let (_tmp, server) = app().await;
+    server
+        .db
+        .with(|conn| {
+            conn.execute_batch(
+                "INSERT INTO discogs_releases(release_id,title,artist,year,country,label,catalog_number,format_text)
+                 VALUES (9,'First record','Alpha',2024,'Europe','Example Label','CAT-009','Vinyl'),
+                        (2,'Another record','Zulu',1982,'US',NULL,NULL,'Vinyl');",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    server
+        .db
+        .put_cache(
+            "discogs-release:9",
+            &json!({
+                "genres": ["Rock"], "styles": ["Grunge"],
+                "formats": [
+                    {"name":"CD","qty":"1"},
+                    {"name":"Vinyl","qty":"2","descriptions":["LP","Album","Reissue","45 RPM"],"text":"Transparent Red"}
+                ],
+                "tracklist": [{"title":"Not used on the sleeve"}]
+            }),
+            86400,
+        )
+        .unwrap();
+
+    let (status, data) = get(&server, "/api/discogs/releases/9/pressing").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        data,
+        json!({
+            "year":2024,"country":"Europe","label":"Example Label","catalog_number":"CAT-009",
+            "genre":"Rock","style":"Grunge","format":"2× LP · 45 RPM",
+            "edition":"Reissue","variant":"Transparent Red"
+        })
+    );
+
+    let (status, basic) = get(&server, "/api/discogs/releases/2/pressing").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(basic["year"], 1982);
+    assert_eq!(basic["format"], "Vinyl");
+    assert_eq!(basic["genre"], Value::Null);
+    assert_eq!(
+        get(&server, "/api/discogs/releases/999/pressing").await.0,
+        StatusCode::NOT_FOUND
+    );
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn config_lifecycle() {
     let (tmp, server) = app().await;
     let (_, original) = get(&server, "/api/config").await;

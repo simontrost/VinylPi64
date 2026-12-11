@@ -1,16 +1,17 @@
 use super::App;
-use super::error::ApiResult;
 use super::error::ensure_api;
 use super::error::gateway;
 use super::error::ok;
+use super::error::{ApiError, ApiResult, blocking};
+use super::request::parse_body;
 use crate::model::Mode;
 use anyhow::Context;
 use anyhow::Result;
 use anyhow::ensure;
 use axum::Json;
 use axum::extract::Path;
-use axum::extract::Query;
 use axum::extract::State;
+use axum::extract::{Query, Request};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use serde_json::json;
@@ -60,10 +61,6 @@ pub(super) async fn discogs_sync(State(app): State<Arc<App>>) -> ApiResult {
 }
 
 pub(super) async fn discogs_folders(State(app): State<Arc<App>>) -> ApiResult {
-    ensure_api(
-        app.engine.get_mode() != Mode::Spotify,
-        "Switch to Vinyl or Off to choose a record",
-    )?;
     ok(app
         .discogs
         .folders(&app.config.get().discogs.username)
@@ -100,4 +97,43 @@ pub(super) async fn release_tracklist(
 ) -> ApiResult {
     let id = id.parse::<i64>().map_err(anyhow::Error::from)?;
     ok(crate::prediction::resolved_tracklist(&app.discogs, &app.db, id).await?)
+}
+
+pub(super) async fn shelf_pressing(State(app): State<Arc<App>>, Path(id): Path<i64>) -> ApiResult {
+    ensure_api(id > 0, "Invalid release ID")?;
+    let pressing = app
+        .discogs
+        .shelf_pressing(id, app.config.get().discogs.enabled)
+        .await?
+        .ok_or_else(|| {
+            ApiError(
+                StatusCode::NOT_FOUND,
+                "Release is not in this collection".into(),
+            )
+        })?;
+    ok(pressing)
+}
+
+pub(super) async fn discogs_collection(State(app): State<Arc<App>>) -> ApiResult {
+    let enabled = app.config.get().discogs.enabled;
+    let discogs = app.discogs.clone();
+    let records = blocking(move || discogs.collection()).await?;
+    ok(json!({"ok":true,"enabled":enabled,"records":records}))
+}
+
+#[derive(serde::Deserialize)]
+struct RecordInput {
+    release_id: i64,
+}
+
+pub(super) async fn select_record(State(app): State<Arc<App>>, request: Request) -> ApiResult {
+    let input: RecordInput = parse_body(request).await?;
+    ensure_api(input.release_id > 0, "Invalid release ID")?;
+    app.engine.select_record(input.release_id).await?;
+    ok(json!({"ok":true}))
+}
+
+pub(super) async fn clear_record(State(app): State<Arc<App>>) -> ApiResult {
+    app.engine.clear_record().await?;
+    ok(json!({"ok":true}))
 }

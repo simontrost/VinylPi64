@@ -484,6 +484,43 @@ mod contextual_matching_tests {
     }
 
     #[test]
+    fn selected_pressing_resolves_equal_matches_but_requires_matching_audio_metadata() {
+        let (_dir, d, cfg) = fixture();
+        let artist = "Alice in Chains";
+        release(&d, 1, "Jar of Flies", artist, &[("Nutshell", artist, 259)]);
+        release(&d, 2, "Jar of Flies", artist, &[("Nutshell", artist, 259)]);
+        release(&d, 3, "MTV Unplugged", artist, &[("Nutshell", artist, 298)]);
+        release(&d, 4, "Dirt", artist, &[("Rooster", artist, 375)]);
+
+        let studio = track("Nutshell", artist, Some("Jar of Flies"));
+        let mut automatic = studio.clone();
+        d.enrich(&mut automatic, &cfg, None).unwrap();
+        assert!(!automatic.extra.contains_key("discogs_release_id"));
+
+        let mut selected = studio.clone();
+        d.enrich_with_selection(&mut selected, &cfg, None, Some(2))
+            .unwrap();
+        assert_eq!(selected.extra["discogs_release_id"], 2);
+        assert_eq!(selected.extra["discogs_match_source"], "selected_release");
+
+        let mut wrong_version = studio;
+        d.enrich_with_selection(&mut wrong_version, &cfg, None, Some(3))
+            .unwrap();
+        assert!(!wrong_version.extra.contains_key("discogs_release_id"));
+
+        let mut other_record = track("Rooster", artist, Some("Dirt"));
+        d.enrich_with_selection(&mut other_record, &cfg, None, Some(2))
+            .unwrap();
+        assert_eq!(other_record.extra["discogs_release_id"], 4);
+        assert_eq!(other_record.extra["discogs_match_source"], "collection");
+
+        let mut unplugged = track("Nutshell (Live)", artist, Some("MTV Unplugged"));
+        d.enrich_with_selection(&mut unplugged, &cfg, None, Some(2))
+            .unwrap();
+        assert_eq!(unplugged.extra["discogs_release_id"], 3);
+    }
+
+    #[test]
     fn matches_collaboration() {
         let aliases = [
             "North Star & Silver Lake",

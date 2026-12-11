@@ -1,6 +1,120 @@
 use super::*;
 
+#[derive(Clone, serde::Serialize)]
+pub(crate) struct SelectedRecord {
+    pub(crate) release_id: i64,
+    pub(crate) title: String,
+    pub(crate) artist: String,
+}
+
 impl Discogs {
+    pub(crate) fn collection(&self) -> Result<Vec<Value>> {
+        self.db.query(
+            "SELECT release_id,title,artist,COALESCE(folder_id,0) folder_id,
+                    COALESCE(NULLIF(cover_url,''),thumb_url) cover_url
+             FROM discogs_releases
+             ORDER BY artist COLLATE NOCASE,title COLLATE NOCASE,release_id",
+            [],
+        )
+    }
+
+    pub(crate) async fn shelf_pressing(&self, id: i64, allow_fetch: bool) -> Result<Option<Value>> {
+        let Some(record) = self
+            .db
+            .query(
+                "SELECT r.year,r.country,r.label,r.catalog_number,r.format_text,c.payload
+                 FROM discogs_releases r
+                 LEFT JOIN rust_cache c ON c.key='discogs-release:' || r.release_id
+                 WHERE r.release_id=?",
+                [id],
+            )?
+            .into_iter()
+            .next()
+        else {
+            return Ok(None);
+        };
+
+        // Read the snapshot already used by the local collection and tracklist.
+        // Older imports may only have the basic release row.
+        let cached = record["payload"]
+            .as_str()
+            .and_then(|raw| serde_json::from_str::<Value>(raw).ok());
+        let detail = match cached {
+            Some(detail) => detail,
+            None if allow_fetch => {
+                tokio::time::timeout(Duration::from_secs(3), self.release_payload(id))
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or(Value::Null)
+            }
+            None => Value::Null,
+        };
+        let year = record["year"]
+            .as_i64()
+            .filter(|year| *year > 0)
+            .or_else(|| detail["year"].as_i64().filter(|year| *year > 0));
+        let format = detail["formats"].as_array().and_then(|formats| {
+            formats
+                .iter()
+                .find(|format| format["name"] == "Vinyl")
+                .or_else(|| formats.first())
+        });
+        let (medium, edition, variant) = format.map(pressing_format).unwrap_or_default();
+
+        Ok(Some(json!({
+            "year": year,
+            "country": present_text(&record["country"]).or_else(|| present_text(&detail["country"])),
+            "label": present_text(&record["label"]).or_else(|| present_text(&detail["labels"][0]["name"])),
+            "catalog_number": present_text(&record["catalog_number"])
+                .or_else(|| present_text(&detail["labels"][0]["catno"])),
+            "format": medium.or_else(|| present_text(&record["format_text"]).map(str::to_owned)),
+            "edition": edition,
+            "variant": variant,
+            "genre": first_text(&detail["genres"]),
+            "style": first_text(&detail["styles"]),
+        })))
+    }
+
+    async fn release_payload(&self, id: i64) -> Result<Value> {
+        let key = format!("discogs-release:{id}");
+        if let Some(cached) = self.db.cache(&key)? {
+            return Ok(cached);
+        }
+        let release = self.get(&format!("/releases/{id}")).await?;
+        self.db.put_cache(&key, &release, 30 * 86400)?;
+        Ok(release)
+    }
+
+    pub(crate) fn selectable_record(&self, id: i64) -> Result<SelectedRecord> {
+        self.db.with(|conn| {
+            let record = conn.query_row(
+                "SELECT release_id,title,artist,EXISTS(
+                    SELECT 1 FROM discogs_tracks WHERE release_id=r.release_id
+                 ) FROM discogs_releases r WHERE release_id=?",
+                [id],
+                |row| {
+                    Ok((
+                        SelectedRecord {
+                            release_id: row.get(0)?,
+                            title: row.get(1)?,
+                            artist: row.get(2)?,
+                        },
+                        row.get::<_, bool>(3)?,
+                    ))
+                },
+            );
+            match record {
+                Ok((record, true)) => Ok(record),
+                Ok((_, false)) => anyhow::bail!("This release has no tracklist for recognition"),
+                Err(rusqlite::Error::QueryReturnedNoRows) => {
+                    anyhow::bail!("This release is no longer in the synced collection")
+                }
+                Err(error) => Err(error.into()),
+            }
+        })
+    }
+
     pub async fn sync(self: Arc<Self>, cfg: Config, cancel: CancellationToken) -> Result<bool> {
         let Ok(_guard) = self.sync.try_lock() else {
             return Ok(false);
@@ -58,14 +172,7 @@ impl Discogs {
         let mut bytes = releases.iter().map(|v| v.to_string().len()).sum::<usize>();
         for (i, r) in releases.iter().enumerate() {
             let id = r["id"].as_i64().context("Release missing id")?;
-            let cache_key = format!("discogs-release:{id}");
-            let detail = if let Some(cached) = self.db.cache(&cache_key)? {
-                cached
-            } else {
-                let v = self.get(&format!("/releases/{id}")).await?;
-                self.db.put_cache(&cache_key, &v, 30 * 86400)?;
-                v
-            };
+            let detail = self.release_payload(id).await?;
             bytes += detail.to_string().len();
             ensure!(
                 bytes <= 32 * 1024 * 1024,
@@ -98,4 +205,57 @@ impl Discogs {
             }
             tx.execute("UPDATE discogs_sync_state SET username=?,status='ready',message='Collection synchronized',last_error=NULL,releases_count=?,tracks_count=?,failed_releases=0,last_synced_at=strftime('%s','now'),updated_at=strftime('%s','now') WHERE id=1",params![username,releases.len() as i64,total])?;tx.commit()?;Ok(())})
     }
+}
+
+fn present_text(value: &Value) -> Option<&str> {
+    value.as_str().map(str::trim).filter(|s| !s.is_empty())
+}
+
+fn first_text(list: &Value) -> Option<&str> {
+    list.as_array()?.iter().find_map(present_text)
+}
+
+fn pressing_format(format: &Value) -> (Option<String>, Option<&str>, Option<&str>) {
+    let descriptions = format["descriptions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(present_text)
+        .collect::<Vec<_>>();
+    let size = descriptions
+        .iter()
+        .copied()
+        .find(|s| matches!(*s, "LP" | "7\"" | "10\"" | "12\""));
+    let speed = descriptions.iter().copied().find(|s| s.ends_with(" RPM"));
+    let edition = descriptions.iter().copied().find(|s| {
+        matches!(
+            *s,
+            "Reissue"
+                | "Repress"
+                | "Remastered"
+                | "Limited Edition"
+                | "Picture Disc"
+                | "Test Pressing"
+                | "Club Edition"
+                | "Promo"
+                | "Numbered"
+                | "Unofficial Release"
+        )
+    });
+    let count = present_text(&format["qty"])
+        .and_then(|s| s.parse::<u32>().ok())
+        .or_else(|| format["qty"].as_u64().and_then(|n| u32::try_from(n).ok()));
+    let medium = size
+        .or_else(|| present_text(&format["name"]))
+        .map(|medium| {
+            let medium = match count {
+                Some(qty) if qty > 1 => format!("{qty}× {medium}"),
+                _ => medium.to_owned(),
+            };
+            match speed {
+                Some(speed) => format!("{medium} · {speed}"),
+                None => medium,
+            }
+        });
+    (medium, edition, present_text(&format["text"]))
 }

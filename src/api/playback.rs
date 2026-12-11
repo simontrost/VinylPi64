@@ -13,13 +13,17 @@ struct ModeInput {
     mode: Mode,
 }
 
-pub(super) fn status_snapshot(mut status: Value) -> Value {
+pub(super) fn status_snapshot(mut status: Value, engine: &crate::engine::Engine) -> Value {
+    status["selected_record"] = json!(engine.selected_record());
     status["server_time_ms"] = json!(chrono::Utc::now().timestamp_millis());
     status
 }
 
 pub(super) async fn status(State(app): State<Arc<App>>) -> ApiResult {
-    ok(status_snapshot(app.engine.status.borrow().clone()))
+    ok(status_snapshot(
+        app.engine.status.borrow().clone(),
+        &app.engine,
+    ))
 }
 
 pub(super) async fn source_get(State(app): State<Arc<App>>) -> ApiResult {
