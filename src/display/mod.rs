@@ -1,6 +1,7 @@
 mod pixoo;
 mod render;
 pub use pixoo::Pixoo;
+pub(crate) use render::font_size_for_cap_height;
 pub use render::{Composition, decode, dominant, font, png, text_sprite};
 use render::{
     marquee_offset, rgb_animation_plan, side_flip_frame, time_to_next_pixel, write_pixoo_gif,

@@ -162,13 +162,9 @@ fn draw_preview_text(
     text: &str,
     size: f32,
     left: i32,
-    top: i32,
+    baseline: i32,
     color: [u8; 3],
 ) {
-    let ascent = font
-        .horizontal_line_metrics(size)
-        .map_or(size, |metrics| metrics.ascent);
-    let baseline = top + ascent.round() as i32;
     let mut pen_x = left as f32;
 
     for ch in text.chars().take(120) {
@@ -196,6 +192,42 @@ fn draw_preview_text(
     }
 }
 
+fn draw_preview_sample(
+    image: &mut image::RgbImage,
+    font: &fontdue::Font,
+    text: &str,
+    height: f32,
+    top: i32,
+    color: [u8; 3],
+) {
+    const LEFT: i32 = 22;
+    let cap_size = display::font_size_for_cap_height(font, height);
+    let mut size = cap_size.unwrap_or(height);
+    let advance = text
+        .chars()
+        .map(|ch| font.metrics(ch, size).advance_width)
+        .sum::<f32>();
+    let available_width = image.width() as f32 - 2.0 * LEFT as f32;
+    if advance > available_width {
+        size *= available_width / advance;
+    }
+    let ascent = if cap_size.is_some() {
+        font.metrics('A', size).bounds.height
+    } else {
+        font.horizontal_line_metrics(size)
+            .map_or(size, |metrics| metrics.ascent)
+    };
+    draw_preview_text(
+        image,
+        font,
+        text,
+        size,
+        LEFT,
+        top + ascent.round() as i32,
+        color,
+    );
+}
+
 pub fn font_preview(root: &Path, name: &str) -> Result<Vec<u8>> {
     ensure!(!name.contains(['/', '\\']), "Invalid font name");
     let path = child(&root.join("assets/fonts"), name)?;
@@ -207,13 +239,12 @@ pub fn font_preview(root: &Path, name: &str) -> Result<Vec<u8>> {
     const WIDTH: u32 = 540;
     const HEIGHT: u32 = 132;
     let mut image = image::RgbImage::from_pixel(WIDTH, HEIGHT, image::Rgb([18, 18, 25]));
-    draw_preview_text(&mut image, &font, "VINYLPI64", 30., 22, 20, [248, 246, 250]);
-    draw_preview_text(
+    draw_preview_sample(&mut image, &font, "VINYLPI64", 30., 20, [248, 246, 250]);
+    draw_preview_sample(
         &mut image,
         &font,
         "NOW PLAYING  •  SIDE B  •  01:23",
         18.,
-        22,
         76,
         [245, 197, 66],
     );
@@ -224,6 +255,7 @@ pub fn font_preview(root: &Path, name: &str) -> Result<Vec<u8>> {
     // The small label intentionally uses a fixed UI font rather than the
     // previewed font, which may not contain all filename characters.
     if let Ok(ui_font) = display::font(root, "assets/fonts/VCR_OSD_MONO_1.001.ttf") {
+        const LABEL_SIZE: f32 = 9.;
         let label = path
             .file_stem()
             .unwrap_or_default()
@@ -233,16 +265,19 @@ pub fn font_preview(root: &Path, name: &str) -> Result<Vec<u8>> {
             .collect::<String>();
         let label_width = label
             .chars()
-            .map(|ch| ui_font.metrics(ch, 9.).advance_width)
+            .map(|ch| ui_font.metrics(ch, LABEL_SIZE).advance_width)
             .sum::<f32>()
             .ceil() as i32;
+        let ascent = ui_font
+            .horizontal_line_metrics(LABEL_SIZE)
+            .map_or(LABEL_SIZE, |metrics| metrics.ascent);
         draw_preview_text(
             &mut image,
             &ui_font,
             &label,
-            9.,
+            LABEL_SIZE,
             (WIDTH as i32 - 22 - label_width).max(22),
-            114,
+            114 + ascent.round() as i32,
             [177, 171, 187],
         );
     }

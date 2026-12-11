@@ -34,6 +34,22 @@ pub fn font(root: &Path, path: &str) -> Result<fontdue::Font> {
     fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default())
         .map_err(|e| anyhow::anyhow!("Invalid font: {e}"))
 }
+
+pub(crate) fn font_size_for_cap_height(font: &fontdue::Font, height: f32) -> Option<f32> {
+    if !font.has_glyph('A') {
+        return None;
+    }
+
+    // Bitmap height rounds up to whole rows. Use the outline so a pixel grid
+    // that only fills part of its last row does not look like a size match.
+    let cap_height = font.metrics('A', 1.0).bounds.height;
+    if cap_height.is_finite() && cap_height > 0.0 {
+        Some((height / cap_height).clamp(1.0, 128.0))
+    } else {
+        None
+    }
+}
+
 pub fn text_sprite(
     font: &fontdue::Font,
     text: &str,
@@ -41,9 +57,11 @@ pub fn text_sprite(
     color: [u8; 3],
     bg: [u8; 3],
 ) -> RgbImage {
-    let size = (1..=48)
-        .min_by_key(|s| (font.metrics('A', *s as f32).height as i32 - height as i32).abs())
-        .unwrap_or(8) as f32;
+    let size = font_size_for_cap_height(font, height).unwrap_or_else(|| {
+        (1..=48)
+            .min_by_key(|s| (font.metrics('A', *s as f32).height as i32 - height as i32).abs())
+            .unwrap_or(8) as f32
+    });
     let width = text
         .chars()
         .take(300)

@@ -2,6 +2,20 @@ use super::render::rgb_animation_payload;
 use super::*;
 use base64::Engine;
 use image::Rgb;
+
+#[test]
+fn vinylpixel_uses_whole_pixels_at_five_pixel_height() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let font = font(root, "assets/fonts/vinylpixel.ttf").unwrap();
+    let sprite = text_sprite(&font, "II", 5., [255; 3], [0; 3]);
+
+    assert_eq!(sprite.width(), 4);
+    for (x, y, pixel) in sprite.enumerate_pixels() {
+        let expected = if y < 5 && x % 2 == 0 { 255 } else { 0 };
+        assert_eq!(*pixel, Rgb([expected; 3]), "pixel at ({x}, {y})");
+    }
+}
+
 #[test]
 fn frame_dimensions() {
     let c = Composition {
