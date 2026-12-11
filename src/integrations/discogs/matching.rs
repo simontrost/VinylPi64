@@ -97,6 +97,8 @@ pub(super) fn version_words(key: &str) -> Vec<&str> {
             matches!(
                 *word,
                 "live"
+                    | "unplugged"
+                    | "concert"
                     | "remix"
                     | "mix"
                     | "edit"
@@ -274,6 +276,46 @@ pub(super) fn album_similarity(wanted: &str, other: &str) -> f64 {
     relative_similarity(wanted, &album_match_key(other), 0.90, 10)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Performance {
+    Live,
+    Unplugged,
+}
+
+pub(super) fn performance_suffix(title: &str) -> Option<(&str, Performance)> {
+    static SUFFIX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)\s*(?:\(\s*(?:live|unplugged|in\s+concert)\s*\)|\[\s*(?:live|unplugged|in\s+concert)\s*\]|\s+[-–—]\s+(?:live|unplugged|in\s+concert))\s*$").unwrap()
+    });
+    let suffix = SUFFIX.find(title)?;
+    let base = title[..suffix.start()].trim();
+    let performance = if folded_key(suffix.as_str()) == "unplugged" {
+        Performance::Unplugged
+    } else {
+        Performance::Live
+    };
+    (!base.is_empty()).then_some((base, performance))
+}
+
+fn release_performance(title: &str) -> Option<Performance> {
+    static LIVE_RELEASE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"\b(?:live (?:at|in|from|on)|in concert)\b").unwrap()
+    });
+    let title = crate::model::canonical_album_name(title);
+    let key = folded_key(&title);
+    if key.split_whitespace().any(|word| word == "unplugged") {
+        Some(Performance::Unplugged)
+    } else if key == "live" || LIVE_RELEASE.is_match(&key) {
+        Some(Performance::Live)
+    } else {
+        performance_suffix(&title).map(|(_, performance)| performance)
+    }
+}
+
+fn performance_album_key(title: &str) -> String {
+    let title = crate::model::canonical_album_name(title);
+    album_match_key(performance_suffix(&title).map_or(title.as_str(), |(base, _)| base))
+}
+
 /// Legacy stored SQL keys are still useful for a second, title-oriented search.
 pub(super) fn track_search_prefix(title: &str) -> String {
     normalized(title)
@@ -289,6 +331,7 @@ pub(super) struct MatchEvidence {
     pub(super) artist: f64,
     pub(super) album: f64,
     pub(super) sequence: bool,
+    pub(super) performance_alias: bool,
     pub(super) score: f64,
 }
 
@@ -296,24 +339,62 @@ pub(super) struct MatchContext<'a> {
     pub(super) title: &'a str,
     pub(super) artist: &'a str,
     pub(super) album: &'a str,
+    pub(super) album_name: &'a str,
+    pub(super) performance_title: Option<(String, Performance)>,
     pub(super) old_id: Option<i64>,
     pub(super) old_idx: Option<i64>,
     pub(super) duration_ms: Option<i64>,
 }
 
 impl MatchContext<'_> {
+    fn performance_context(
+        &self,
+        track_key: &str,
+        release_title: &str,
+        album: f64,
+        adjacent: bool,
+    ) -> Option<(f64, bool)> {
+        let (base_title, performance) = self.performance_title.as_ref()?;
+        if !equivalent(base_title, track_key) {
+            return None;
+        }
+        let album_performance = release_performance(self.album_name);
+        let release_performance = release_performance(release_title)?;
+        if (*performance == Performance::Unplugged
+            || album_performance == Some(Performance::Unplugged))
+            && release_performance != Performance::Unplugged
+        {
+            return None;
+        }
+
+        if equivalent(
+            &performance_album_key(self.album_name),
+            &performance_album_key(release_title),
+        ) {
+            return Some((1., adjacent));
+        }
+        // A named performance album must agree. Compilations may omit the
+        // original album, so accept a specific recording label or an anchor
+        // from the same pressing. A generic "Live" suffix alone is too weak.
+        if album_performance.is_none() && (*performance == Performance::Unplugged || adjacent) {
+            return Some((album, adjacent));
+        }
+        None
+    }
+
     pub(super) fn score(&self, row: &Value) -> std::result::Result<MatchEvidence, &'static str> {
         let artist = artist_similarity(self.artist, row["artist"].as_str().unwrap_or(""));
         if artist < 0.90 {
             return Err("artist");
         }
-        let album = album_similarity(self.album, row["release_title"].as_str().unwrap_or(""));
-        let sequence = self.old_id.is_some()
+        let release_title = row["release_title"].as_str().unwrap_or("");
+        let album = album_similarity(self.album, release_title);
+        let adjacent = self.old_id.is_some()
             && self.old_id == row["release_id"].as_i64()
             && self
                 .old_idx
-                .is_some_and(|i| row["track_index"] == i || row["track_index"] == i + 1)
-            && (self.album.is_empty() || album >= 0.90);
+                .is_some_and(|i| row["track_index"] == i || row["track_index"] == i + 1);
+        let sequence = adjacent && (self.album.is_empty() || album >= 0.90);
         let strong_context = artist >= 0.98 && album >= 0.90;
         let prior_context = artist >= 0.98 && sequence && self.album.is_empty();
         let minimum = if strong_context {
@@ -323,14 +404,18 @@ impl MatchContext<'_> {
         } else {
             1.
         };
-        let title = title_similarity(
-            self.title,
-            &track_match_key(row["title"].as_str().unwrap_or("")),
-            minimum,
-        );
-        if title < minimum {
+        let track_key = track_match_key(row["title"].as_str().unwrap_or(""));
+        let title = title_similarity(self.title, &track_key, minimum);
+        let (title, album, sequence, performance_alias) = if title >= minimum {
+            (title, album, sequence, false)
+        } else if artist >= 0.98
+            && let Some((album, sequence)) =
+                self.performance_context(&track_key, release_title, album, adjacent)
+        {
+            (0.94, album, sequence, true)
+        } else {
             return Err("title/context");
-        }
+        };
         // Do not allow two weak metadata fields to corroborate each other.
         if artist < 0.98 && (title != 1. || album != 1.) {
             return Err("artist context");
@@ -355,7 +440,11 @@ impl MatchContext<'_> {
         };
         // Missing album metadata is not evidence against a strong exact track.
         // A recent same/next-track anchor can supply limited album context.
-        let album_evidence = if prior_context { 0.8 } else { album };
+        let album_evidence = if prior_context && !performance_alias {
+            0.8
+        } else {
+            album
+        };
         let sequence_bonus = if sequence { 0.04 } else { 0. };
         let score = (0.55 * title
             + 0.25 * artist
@@ -368,6 +457,7 @@ impl MatchContext<'_> {
             artist,
             album,
             sequence,
+            performance_alias,
             score,
         })
     }

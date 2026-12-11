@@ -704,6 +704,104 @@ mod contextual_matching_tests {
     }
 
     #[test]
+    fn matches_performance_titles_omitted_from_tracklist() {
+        let (_dir, d, cfg) = fixture();
+        let artist = "Alice In Chains";
+        release(
+            &d,
+            80,
+            "MTV Unplugged",
+            artist,
+            &[("Nutshell", artist, 0), ("Brother", artist, 0)],
+        );
+        release(&d, 81, "Jar of Flies", artist, &[("Nutshell", artist, 259)]);
+        release(&d, 82, "Sap", artist, &[("Brother", artist, 267)]);
+
+        for (title, album, expected_title, index) in [
+            ("Brother (Live)", "MTV Unplugged (Live)", "Brother", 2),
+            (
+                "Nutshell (Unplugged)",
+                "The Essential Alice In Chains",
+                "Nutshell",
+                1,
+            ),
+        ] {
+            let mut recognized = track(title, artist, Some(album));
+            d.enrich(&mut recognized, &cfg, None).unwrap();
+            assert_eq!(recognized.extra["discogs_release_id"], 80, "{title}");
+            assert_eq!(recognized.extra["discogs_track_index"], index);
+            assert_eq!(recognized.title, expected_title);
+            assert_eq!(recognized.album.as_deref(), Some("MTV Unplugged"));
+        }
+    }
+
+    #[test]
+    fn performance_alias_requires_compatible_recording_context() {
+        let (_dir, d, cfg) = fixture();
+        let artist = "Example Artist";
+        release(
+            &d,
+            84,
+            "Studio Album",
+            artist,
+            &[("Second Song", artist, 190), ("Studio Song", artist, 200)],
+        );
+        release(
+            &d,
+            85,
+            "Live at the Theatre",
+            artist,
+            &[("First Song", artist, 180), ("Second Song", artist, 190)],
+        );
+        for (title, album, duration_ms) in [
+            ("Studio Song (Live)", "Studio Album (Live)", None),
+            ("Second Song (Live)", "Selected Works", None),
+            ("Second Song (Live)", "Live in the Park", None),
+            ("Second Song (Unplugged)", "Live at the Theatre", None),
+            ("Second Song (Remix)", "Live at the Theatre", None),
+            (
+                "Second Song [In Concert]",
+                "Live at the Theatre",
+                Some(80_000),
+            ),
+        ] {
+            let mut recognized = track(title, artist, Some(album));
+            recognized.duration_ms = duration_ms;
+            d.enrich(&mut recognized, &cfg, None).unwrap();
+            assert!(
+                !recognized.extra.contains_key("discogs_release_id"),
+                "{title} / {album}"
+            );
+        }
+
+        let mut previous = track("First Song", artist, Some("Live at the Theatre"));
+        d.enrich(&mut previous, &cfg, None).unwrap();
+        assert_eq!(previous.extra["discogs_release_id"], 85);
+        let mut next = track("Second Song – Live", artist, Some("Selected Works"));
+        d.enrich(&mut next, &cfg, Some(&previous)).unwrap();
+        assert_eq!(next.extra["discogs_release_id"], 85);
+        assert_eq!(next.extra["discogs_track_index"], 2);
+    }
+
+    #[test]
+    fn performance_alias_preserves_pressing_ambiguity() {
+        let (_dir, d, cfg) = fixture();
+        let artist = "Example Artist";
+        for id in [86, 87] {
+            release(
+                &d,
+                id,
+                "Unplugged at the Theatre",
+                artist,
+                &[("Second Song", artist, 190)],
+            );
+        }
+        let mut recognized = track("Second Song [Unplugged]", artist, Some("Selected Works"));
+        d.enrich(&mut recognized, &cfg, None).unwrap();
+        assert!(!recognized.extra.contains_key("discogs_release_id"));
+    }
+
+    #[test]
     fn requires_pressing_context() {
         let (_dir, d, mut cfg) = fixture();
         for id in [4, 5] {

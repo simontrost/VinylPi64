@@ -114,7 +114,8 @@ impl Discogs {
         let prefix = track_search_prefix(&t.title);
         let wanted_title = track_match_key(&t.title);
         let wanted_artist = t.artist.as_str();
-        let wanted_album = t.album.as_deref().map(album_match_key).unwrap_or_default();
+        let album_name = t.album.as_deref().unwrap_or_default();
+        let wanted_album = album_match_key(album_name);
         if wanted_title.is_empty() || folded_key(wanted_artist).is_empty() {
             return Ok(());
         }
@@ -129,6 +130,9 @@ impl Discogs {
             title: &wanted_title,
             artist: wanted_artist,
             album: &wanted_album,
+            album_name,
+            performance_title: performance_suffix(strip_mastering(&t.title))
+                .map(|(title, performance)| (track_match_key(title), performance)),
             old_id,
             old_idx,
             duration_ms: t.duration_ms,
@@ -202,9 +206,9 @@ impl Discogs {
                 "accepted"
             };
             let top = ranked.iter().take(3).map(|(row, e)| format!(
-                "#{}:{} {} / {} [title {:.3}, artist {:.3}, album {:.3}, sequence {}, score {:.3}]",
+                "#{}:{} {} / {} [title {:.3}, artist {:.3}, album {:.3}, sequence {}, performance alias {}, score {:.3}]",
                 row["release_id"], row["track_index"], row["release_title"], row["title"],
-                e.title, e.artist, e.album, e.sequence, e.score
+                e.title, e.artist, e.album, e.sequence, e.performance_alias, e.score
             )).collect::<Vec<_>>().join("; ");
             let rejected_artists = if accepted {
                 String::new()
@@ -250,7 +254,7 @@ impl Discogs {
         }
         let chosen = best
             .filter(|_| accepted)
-            .map(|(row, e)| (*row, e.score, e.title < 1.));
+            .map(|(row, e)| (*row, e.score, e.title < 1. && !e.performance_alias));
         if let Some((v, score, was_typo)) = chosen {
             let id = v["release_id"].as_i64().context("Release id")?;
             let index = v["track_index"].as_i64().context("Track index")?;
