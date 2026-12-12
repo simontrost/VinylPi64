@@ -1,3 +1,17 @@
+## [unreleased]
+
+### Features
+
+- Synced lyrics in vinyl mode
+
+### Bug Fixes
+
+- Timeline stays after failed recognition
+- Less detailed logging
+
+### Continuous Integration
+
+- Support ARM64 branch builds and isolated test deployments
 ## [0.6.2] - 2026-12-12
 
 ### Bug Fixes
