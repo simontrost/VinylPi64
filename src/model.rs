@@ -119,7 +119,7 @@ impl Track {
             .and_then(|m| m["text"].as_str())
             .map(str::to_owned);
         let text = |key: &str| t.pointer(key).and_then(Value::as_str).map(str::to_owned);
-        Some(Self {
+        let mut track = Self {
             artist,
             title,
             album,
@@ -129,7 +129,15 @@ impl Track {
             artist_id: text("/artists/0/adamid"),
             duration_ms: t["durationInMillis"].as_i64().or(t["duration_ms"].as_i64()),
             ..Default::default()
-        })
+        };
+        // Offset belongs to the first match, in seconds from the reference start.
+        // Keep this separate from Spotify's already current progress_ms.
+        if let Some(offset) = v.pointer("/matches/0/offset").and_then(Value::as_f64) {
+            track
+                .extra
+                .insert("shazam_offset_seconds".into(), offset.into());
+        }
+        Some(track)
     }
 }
 #[cfg(test)]

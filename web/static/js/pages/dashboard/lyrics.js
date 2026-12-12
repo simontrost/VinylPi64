@@ -1,4 +1,5 @@
 let syncedLyricLines = [];
+let vinylLyrics = null;
 let activeLyricIndex = -1;
 
 function findActiveLyric(lines, position) {
@@ -14,6 +15,7 @@ function findActiveLyric(lines, position) {
 }
 
 function clearSyncedLyrics() {
+    vinylLyrics = null;
     syncedLyricLines = [];
     activeLyricIndex = -1;
     const box = document.getElementById("lyrics-box");
@@ -23,7 +25,19 @@ function clearSyncedLyrics() {
 
 function updateSyncedLyrics(position, forceScroll = false) {
     const box = document.getElementById("lyrics-box");
-    if (!box || !syncedLyricLines.length) return;
+    if (!box) return;
+    // Keep both forms so a later valid match can resume without a second fetch.
+    if (vinylLyrics && position === null && syncedLyricLines.length) {
+        syncedLyricLines = [];
+        activeLyricIndex = -1;
+        box.classList.remove("synced");
+        box.textContent = vinylLyrics.lyrics;
+        box.scrollTop = 0;
+    } else if (vinylLyrics && position !== null && !syncedLyricLines.length) {
+        if (!renderSyncedLyrics(box, vinylLyrics.synced_lines)) return;
+        forceScroll = true;
+    }
+    if (!syncedLyricLines.length) return;
     const next = findActiveLyric(syncedLyricLines, position);
     if (next === activeLyricIndex && !forceScroll) return;
     const old = box.children[activeLyricIndex];
@@ -59,7 +73,6 @@ function renderSyncedLyrics(box, lines) {
         if (!line.text.trim()) element.classList.add("instrumental-gap");
         return element;
     }));
-    updateSyncedLyrics(playbackPosition(playbackAnchor), true);
     return true;
 }
 
@@ -140,9 +153,14 @@ async function loadLyrics() {
             return;
         }
 
-        if (CURRENT_TRACK.source === "spotify" && Array.isArray(result.synced_lines)
-            && renderSyncedLyrics(box, result.synced_lines)) {
-            // Timed lyrics use plain text nodes only; no external HTML.
+        const timed = Array.isArray(result.synced_lines) && result.synced_lines.length > 0;
+        if (CURRENT_TRACK.source === "vinyl" && timed) {
+            vinylLyrics = result;
+        }
+        const position = playbackPosition(playbackAnchor);
+        const canSync = CURRENT_TRACK.source === "spotify" || (vinylLyrics && position !== null);
+        if (canSync && timed && renderSyncedLyrics(box, result.synced_lines)) {
+            updateSyncedLyrics(position, true);
         } else if (result.lyrics_html) {
             // The API only returns a small, server-sanitized formatting subset
             // (<em>/<strong>/<br>) from Genius. This preserves performer-specific

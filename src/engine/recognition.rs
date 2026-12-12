@@ -79,6 +79,17 @@ impl Capture<'_> {
                 .await?
             }
         };
+        // Progressive requests use growing prefixes of the same recording.
+        // Count elapsed time once, including capture, retries and network latency.
+        let elapsed_ms = capture_started.elapsed().as_millis() as i64;
+        if let Some(t) = &mut track {
+            set_vinyl_clock(
+                t,
+                elapsed_ms,
+                chrono::Utc::now().timestamp_millis(),
+                cfg.behavior.loop_delay_seconds + captured_seconds,
+            );
+        }
         if cfg.debug.logs {
             let method = match cfg.audio.recognition_mode {
                 RecognitionMode::Sampling => "Sampling",
@@ -86,7 +97,11 @@ impl Capture<'_> {
             };
             let result = track.as_ref().map_or_else(
                 || "No match".to_owned(),
-                |t| format!("{} – {}", t.title, t.artist),
+                |t| {
+                    let offset = t.extra.get("shazam_offset_seconds").map_or_else(|| "missing".to_owned(), ToString::to_string);
+                    let position = t.progress_ms.map_or_else(|| "unavailable".to_owned(), |ms| format!("{ms}ms"));
+                    format!("{} – {} · Shazam offset_s={offset} elapsed={elapsed_ms}ms position={position}", t.title, t.artist)
+                },
             );
             s.db.log(
                 "DEBUG",
@@ -136,4 +151,68 @@ async fn recognize(
         return Ok(None);
     }
     crate::net::recognize(&s.client, samples, cfg.shazam.timeout_seconds).await
+}
+
+// Use the sample start as the reference, not the end of the HTTP request.
+// The dashboard accounts for further time spent resolving metadata or sending status.
+fn set_vinyl_clock(t: &mut Track, elapsed_ms: i64, observed_at: i64, poll_seconds: f64) {
+    let Some(offset) = t
+        .extra
+        .get("shazam_offset_seconds")
+        .and_then(serde_json::Value::as_f64)
+    else {
+        return;
+    };
+    if !(0.0..86_400.0).contains(&offset) {
+        return;
+    }
+    let position = (offset * 1000.).round() as i64 + elapsed_ms;
+    if t.duration_ms
+        .is_some_and(|duration| duration > 0 && position >= duration)
+    {
+        return;
+    }
+    t.progress_ms = Some(position);
+    t.extra
+        .insert("playback_observed_at".into(), observed_at.into());
+    t.extra
+        .insert("playback_poll_ms".into(), (poll_seconds * 1000.).into());
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn shazam_clock_uses_first_match_and_includes_elapsed_once() {
+        let mut t = Track::from_shazam(&json!({
+            "matches": [{"offset": 83.4}, {"offset": 99}],
+            "track": {"title": "Song", "subtitle": "Artist"}
+        }))
+        .unwrap();
+        set_vinyl_clock(&mut t, 4350, 100000, 5.);
+        assert_eq!(t.progress_ms, Some(87750));
+        assert_eq!(t.extra["playback_observed_at"], 100000);
+        assert_eq!(t.extra["playback_poll_ms"], 5000.);
+    }
+
+    #[test]
+    fn invalid_offset_keeps_recognition_without_clock() {
+        for matches in [
+            json!([]),
+            json!([{"offset":null}]),
+            json!([{"offset":"wrong"}]),
+            json!([{"offset":-1}]),
+            json!([{"offset":99}]),
+            json!([{"offset":1e30}]),
+        ] {
+            let mut t = Track::from_shazam(&json!({
+                "matches": matches, "track": {"title": "Song", "subtitle": "Artist", "durationInMillis":100000}
+            })).unwrap();
+            set_vinyl_clock(&mut t, 4000, 100000, 5.);
+            assert!(t.progress_ms.is_none());
+            assert!(!t.extra.contains_key("playback_observed_at"));
+        }
+    }
 }

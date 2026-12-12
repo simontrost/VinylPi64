@@ -48,3 +48,30 @@ test('timed lyrics select the last timestamp, including seek backwards and blank
     assert.equal(findActiveLyric(lines, 8000), 2);
     assert.equal(findActiveLyric(lines, 3500), 0);
 });
+
+const vinyl = {
+    ...status, source: 'vinyl', recognition_source: 'shazam', playback_poll_ms: 5000,
+};
+
+test('vinyl clock corrects for server age, resyncs and expires', () => {
+    const anchor = makePlaybackAnchor(vinyl, 100);
+    assert.equal(playbackPosition(anchor, 1100), 11500);
+    assert.equal(playbackPosition(anchor, 14600), null);
+    const next = makePlaybackAnchor({ ...vinyl, progress_ms: 1200 }, 1100);
+    assert.equal(playbackPosition(next, 1100), 1700);
+    const end = makePlaybackAnchor({ ...vinyl, progress_ms: 29000 }, 100);
+    assert.equal(playbackPosition(end, 600), null);
+    const unknown = makePlaybackAnchor({ ...vinyl, duration_ms: null }, 100);
+    assert.equal(playbackPosition(unknown, 1100), 11500);
+});
+
+test('vinyl only trusts fresh, playing Shazam matches with a usable offset', () => {
+    for (const change of [
+        { recognition_source: 'predicted' }, { recognition_source: 'unconfirmed' },
+        { restored: true }, { is_playing: false }, { progress_ms: null }, { progress_ms: -1 },
+        { runout_detected: true }, { side_flip_prompt_active: true }, { error: 'audio' },
+        { server_time_ms: 100 }, { server_time_ms: 99000 }, { progress_ms: 29999 },
+    ]) {
+        assert.equal(makePlaybackAnchor({ ...vinyl, ...change }), null);
+    }
+});
