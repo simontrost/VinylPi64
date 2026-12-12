@@ -17,7 +17,7 @@ function findActiveLyric(lines, position) {
 function showLyricsSource(source, timed = false) {
     const label = document.getElementById("lyrics-source");
     if (!label) return;
-    const provider = source === "lrclib" ? "LRCLIB" : source === "genius" ? "Genius" : "";
+    const provider = source === "lrclib" && !timed ? "LRCLIB" : source === "genius" ? "Genius" : "";
     label.textContent = provider ? provider + (timed ? " · Timed lyrics" : " · Plain text") : "";
     label.classList.toggle("hidden", !provider);
 }

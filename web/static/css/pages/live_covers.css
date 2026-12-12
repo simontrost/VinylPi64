@@ -46,3 +46,29 @@
     .record-shelf .record-shelf-actions { grid-template-columns: 40px 40px auto 40px; gap: 4px; }
     .record-shelf .record-shelf-play { padding-inline: 8px; }
 }
+#live-sources {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+}
+#live-sources button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: auto;
+    min-width: 0;
+    padding: 6px;
+    border-radius: 12px;
+    border: 2px solid var(--border-strong);
+    white-space: normal;
+    font-size: 14px;
+}
+#live-sources img { width: 100%; aspect-ratio: 1; border-radius: 6px; }
+#live-sources button[aria-pressed="true"] { border-color: var(--yellow); color: var(--yellow); }
+#live-sources button:disabled { cursor: default; color: var(--muted); }
+#live-actions { display: flex; justify-content: center; align-items: center; gap: 14px; flex-wrap: wrap; }
+#live-warning button, #live-delete { padding: 8px 14px; font-size: 14px; }
+#live-delete, #live-remove { color: #ff91ac; border: 1px solid #ff91ac66; background: #e8487414; }

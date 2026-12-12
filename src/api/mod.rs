@@ -136,7 +136,11 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/ha/music_mode/off", post(automation::mode_off))
         .route("/api/ha/on", post(automation::power_on))
         .route("/api/ha/off", post(automation::power_off))
-        .route("/api/live-covers/{id}", get(live::status).post(live::start))
+        .route(
+            "/api/live-covers/{id}",
+            get(live::status).post(live::start).delete(live::delete),
+        )
+        .route("/api/live-covers/{id}/source/{source}", get(live::source))
         .route("/api/live-covers/{id}/preview", get(live::preview))
         .route("/api/logs", get(logs::logs))
         .route("/api/logs/summary", get(logs::logs_summary))

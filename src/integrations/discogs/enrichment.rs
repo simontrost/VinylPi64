@@ -371,6 +371,9 @@ impl Discogs {
                 }
             }
             if cfg.discogs.cover_source == "discogs" {
+                if let Some(url) = &t.cover_url {
+                    t.extra.insert("shazam_cover_url".into(), json!(url));
+                }
                 t.cover_url = v["cover_url"]
                     .as_str()
                     .map(str::to_owned)

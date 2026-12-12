@@ -314,12 +314,12 @@
                                 <div class="form-group">
                                     <div class="group-title">Visible elements</div>
                                     {% if live_covers %}
-                                    <div class="form-row">
-                                        <label for="imageLiveCovers">Album covers</label>
-                                        <select id="imageLiveCovers">
-                                            <option value="static">Static</option>
-                                            <option value="live">Live</option>
-                                        </select>
+                                    <div class="form-row cover-source-row">
+                                        <span id="imageLiveLabel" class="cover-source-label">Album covers</span>
+                                        <div class="cover-source-segmented" role="radiogroup" aria-labelledby="imageLiveLabel">
+                                            <label><input type="radio" name="imageLiveCovers" value="static" checked><span>Static</span></label>
+                                            <label><input type="radio" name="imageLiveCovers" value="live"><span>Live</span></label>
+                                        </div>
                                     </div>
                                     <p class="muted">Live uses animations saved in the Record Shelf. Other covers stay static. Playback never generates images.</p>
                                     {% endif %}

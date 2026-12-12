@@ -4,13 +4,13 @@
 {% block navigation %}{% endblock %}
 
 {% block page_styles %}
-    {% if live_covers %}<link rel="stylesheet" href="/static/css/pages/live_covers.css?v=1">{% endif %}
+    {% if live_covers %}<link rel="stylesheet" href="/static/css/pages/live_covers.css?v=2">{% endif %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/collection.css') }}?v=5">
 {% endblock %}
 {% block page_scripts %}
     <script src="{{ url_for('static', filename='js/pages/random_record.js') }}?v=20261212-shelf" defer></script>
     <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=6" defer></script>
-    {% if live_covers %}<script src="/static/js/pages/live_covers.js?v=1" defer></script>{% endif %}
+    {% if live_covers %}<script src="/static/js/pages/live_covers.js?v=2" defer></script>{% endif %}
 {% endblock %}
 
 {% block content %}
@@ -96,7 +96,15 @@
 <dialog id="living-cover" aria-labelledby="live-heading">
     <form method="dialog"><button aria-label="Close" autofocus>×</button></form>
     <h2 id="live-heading">Living cover</h2>
-    <img id="live-image" width="160" height="160" alt="Album artwork">
+    <div id="live-sources" role="group" aria-label="Select artwork to send to OpenAI" hidden>
+        <button type="button" data-source="shazam" aria-pressed="false" disabled>
+            <img alt="Shazam artwork" hidden><span>Shazam</span><small>Loading…</small>
+        </button>
+        <button type="button" data-source="discogs" aria-pressed="false" disabled>
+            <img alt="Discogs artwork" hidden><span>Discogs</span><small>Loading…</small>
+        </button>
+    </div>
+    <img hidden id="live-image" width="160" height="160" alt="Album artwork">
     <strong id="live-album"></strong>
     <span id="live-artist"></span>
     <p id="live-message" role="status"></p>
@@ -106,7 +114,15 @@
         <label><input id="live-consent" type="checkbox"> I agree to the API charge.</label>
         <button type="button" class="btn-primary" id="live-generate" disabled>Generate cover</button>
     </div>
-    <a id="live-download" download="living-cover.gif" hidden>Download 64 × 64 GIF</a>
+    <div id="live-actions" hidden>
+        <a id="live-download" download="living-cover.gif">Download 64 × 64 GIF</a>
+        <button type="button" id="live-delete">Delete</button>
+    </div>
+    <div id="live-warning" hidden>
+        <p>Delete the original and the 64 × 64 GIF for this album? This also affects editions sharing this animation. This cannot be undone.</p>
+        <button type="button" id="live-cancel">Cancel</button>
+        <button type="button" id="live-remove">Yes, delete</button>
+    </div>
 </dialog>
 {% endif %}
 {% endblock %}

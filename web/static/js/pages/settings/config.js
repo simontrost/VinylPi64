@@ -104,8 +104,9 @@ async function hydrateConfig() {
     document.getElementById("trackConfirmations").value = behavior.stats_min_consecutive ?? 3;
 
     // IMAGE / DISPLAY
-    const coverMode = document.getElementById("imageLiveCovers");
-    if (coverMode) coverMode.value = image.live_covers === true ? "live" : "static";
+    const coverMode = image.live_covers === true ? "live" : "static";
+    const coverRadio = document.querySelector(`input[name="imageLiveCovers"][value="${coverMode}"]`);
+    if (coverRadio) coverRadio.checked = true;
     document.getElementById("imageShowCover").checked = image.show_cover !== false;
     document.getElementById("imageShowArtist").checked = image.show_artist !== false;
     document.getElementById("imageShowTitle").checked = image.show_title !== false;
@@ -354,7 +355,7 @@ function collectSettingsConfig(source) {
     // IMAGE / DISPLAY
     const fittedDisplay = syncDisplayDesigner();
     image.canvas_size = 64;
-    const coverMode = document.getElementById("imageLiveCovers");
+    const coverMode = document.querySelector('input[name="imageLiveCovers"]:checked');
     if (coverMode) image.live_covers = coverMode.value === "live";
     image.show_cover = fittedDisplay.showCover;
     image.show_artist = fittedDisplay.showArtist;

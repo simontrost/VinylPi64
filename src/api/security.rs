@@ -49,10 +49,10 @@ pub(super) async fn security(request: Request, next: Next) -> Response {
             .get(header::CONTENT_TYPE)
             .and_then(|h| h.to_str().ok())
             .unwrap_or("");
-        if !content.is_empty()
-            && !(content.starts_with("application/json")
-                || upload && content.starts_with("multipart/form-data"))
-        {
+        let allowed = content.is_empty()
+            || content.starts_with("application/json")
+            || upload && content.starts_with("multipart/form-data");
+        if !allowed {
             return ApiError(
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,
                 "Expected application/json".into(),
