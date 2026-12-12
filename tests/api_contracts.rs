@@ -300,6 +300,44 @@ async fn rejects_unavailable_source() {
 }
 
 #[tokio::test]
+async fn activity_groups_local_days_and_filters_accounts() {
+    let (_tmp, server) = app().await;
+    server
+        .db
+        .with(|conn| {
+            conn.execute_batch(
+                "INSERT INTO playback_events(source, event_type, occurred_at, spotify_account_id)
+             VALUES ('vinyl','play',unixepoch('2024-02-29 23:59:59','utc'),NULL),
+                    ('vinyl','album_session',unixepoch('2024-02-29','utc'),NULL),
+                    ('vinyl','prediction',unixepoch('2024-02-29','utc'),NULL),
+                    ('spotify','play',unixepoch('2024-02-29','utc'),'a'),
+                    ('spotify','play',unixepoch('2024-03-01','utc'),'b'),
+                    ('vinyl','play',unixepoch('2025-01-01','utc'),NULL);",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let (_, combined) = get(&server, "/api/stats?scope=combined&year=2024&account_id=a").await;
+    assert_eq!(combined["activity"]["year"], 2024);
+    assert_eq!(
+        combined["activity"]["days"],
+        json!([{"day":"2024-02-29","plays":2}])
+    );
+    let (_, spotify) = get(&server, "/api/stats?scope=spotify&year=2024&account_id=b").await;
+    assert_eq!(
+        spotify["activity"]["days"],
+        json!([{"day":"2024-03-01","plays":1}])
+    );
+    let (_, all) = get(&server, "/api/stats?scope=combined&year=2024").await;
+    assert_eq!(all["activity"]["days"].as_array().unwrap().len(), 2);
+    let (_, default) = get(&server, "/api/stats").await;
+    assert_eq!(
+        default["activity"]["year"],
+        chrono::Datelike::year(&chrono::Local::now())
+    );
+}
+
+#[tokio::test]
 async fn stats_filters() {
     let (_tmp, server) = app().await;
     let vinyl = Track {

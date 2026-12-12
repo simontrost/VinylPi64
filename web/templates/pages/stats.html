@@ -4,14 +4,14 @@
 
 {% block page_styles %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/components/vinyl-loader.css') }}?v=20261022">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/stats.css') }}?v=20261203-cover-caption">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/stats.css') }}?v=20261212-activity">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/spotify.css') }}?v=20261203-accounts1">
 {% endblock %}
 
 {% block page_scripts %}
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="{{ url_for('static', filename='js/pages/stats.js') }}?v=20261203-cover-caption" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/spotify_stats.js') }}?v=20261203-accounts1" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/spotify_stats.js') }}?v=20261212-activity" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -98,6 +98,27 @@
                 <div id="album-carousel-caption" class="album-carousel-caption" hidden></div>
             </article>
         </div>
+        <article class="stats-card stats-chart-card listening-activity" id="listening-activity" hidden>
+            <div class="activity-heading">
+                <h2>Listening Activity</h2>
+                <span id="activity-summary"></span>
+            </div>
+            <div class="activity-scroll">
+                <div id="activity-grid" role="group" aria-label="Daily plays"></div>
+            </div>
+            <div class="activity-footer">
+                <span id="activity-detail" role="status"></span>
+                <div class="activity-scale" aria-label="Plays per day">
+                    Less
+                    <i data-level="0" title="0 plays"></i>
+                    <i data-level="1" title="1–4 plays"></i>
+                    <i data-level="2" title="5–9 plays"></i>
+                    <i data-level="3" title="10–19 plays"></i>
+                    <i data-level="4" title="20 or more plays"></i>
+                    More
+                </div>
+            </div>
+        </article>
     </section>
 
         <aside id="stats-share-panel" class="stats-share-panel card">

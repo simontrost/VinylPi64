@@ -47,11 +47,25 @@ pub(super) async fn stats(
     let account = account_filter(&q);
     let db = app.db.clone();
     let v = tokio::task::spawn_blocking(move || {
-        if let Some(id) = account.as_deref() {
-            db.stats_for_account(&scope, year, Some(id))
-        } else {
-            db.stats(&scope, year)
-        }
+        use chrono::{Datelike, Local};
+        let mut stats = db.stats_for_account(&scope, year, account.as_deref())?;
+        let today = Local::now().date_naive();
+        let activity_year = year.unwrap_or_else(|| today.year());
+        // Count dated plays only. Album sessions, uncounted predictions and
+        // imported yearly aggregates must not create additional listening days.
+        let days = db.query(
+            "SELECT date(occurred_at, 'unixepoch', 'localtime') AS day, COUNT(*) AS plays
+             FROM playback_events
+             WHERE event_type = 'play'
+               AND source IN ('vinyl', 'spotify') AND (?1 = 'combined' OR source = ?1)
+               AND (source = 'vinyl' OR ?2 IS NULL OR spotify_account_id = ?2)
+               AND occurred_at >= unixepoch(?3 || '-01-01', 'utc')
+               AND occurred_at < unixepoch(?4 || '-01-01', 'utc')
+             GROUP BY day ORDER BY day",
+            rusqlite::params![scope, account, activity_year, activity_year + 1],
+        )?;
+        stats["activity"] = json!({"year":activity_year, "today":today.to_string(), "days":days});
+        Ok::<_, anyhow::Error>(stats)
     })
     .await
     .map_err(anyhow::Error::from)??;

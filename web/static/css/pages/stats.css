@@ -650,3 +650,69 @@ body.stats-share-open {
     .stats-header-actions { gap: 7px; }
     .stats-library-link { width: 36px; height: 36px; flex-basis: 36px; }
 }
+
+/* One week per column. On phones the calendar scrolls inside the section. */
+.stats-section { grid-template-columns: minmax(0, 1fr); }
+.listening-activity[hidden] { display: none; }
+.stats-content-layout .listening-activity {
+    display: block;
+    min-width: 0;
+    padding-bottom: 24px;
+    font-size: 13px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+.stats-content-layout .listening-activity[hidden] { display: none; }
+.activity-heading, .activity-footer, .activity-scale {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+}
+.activity-heading h2 { margin: 0; color: var(--text, #fff); }
+.activity-scroll { overflow-x: auto; scrollbar-width: thin; margin: 16px 0 12px; }
+#activity-grid {
+    position: relative;
+    display: grid;
+    grid-template-columns: 35px repeat(var(--weeks), minmax(0, 1fr));
+    grid-template-rows: 22px repeat(7, auto);
+    gap: 4px;
+    min-width: 790px;
+    align-items: center;
+    padding: 3px;
+    font-size: 12px;
+}
+#activity-grid > span { white-space: nowrap; }
+#activity-grid > i, #activity-grid > button, .activity-scale i {
+    width: 100%;
+    height: auto;
+    min-width: 0;
+    min-height: 0;
+    aspect-ratio: 1;
+    border-radius: 3px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    box-shadow: none;
+    background: var(--day-color, #202128);
+}
+.listening-activity [data-level="0"] { --day-color: #30323b; }
+.listening-activity [data-level="1"] { --day-color: #124a34; }
+.listening-activity [data-level="2"] { --day-color: #167747; }
+.listening-activity [data-level="3"] { --day-color: #25ad5c; }
+.listening-activity [data-level="4"] { --day-color: #59e482; }
+#activity-grid > button { cursor: pointer; touch-action: manipulation; }
+#activity-grid > button:is(:hover, :focus-visible, .selected) {
+    outline: 1.5px solid #fff;
+    outline-offset: 1px;
+    transform: none;
+}
+.activity-scale { gap: 4px; margin-left: auto; flex-wrap: nowrap; }
+.activity-scale i { width: 12px; flex: none; }
+.activity-scale i:first-child { margin-left: 4px; }
+.activity-scale i:last-child { margin-right: 4px; }
+@media (max-width: 640px) {
+    .activity-footer, .activity-heading { font-size: 12px; }
+    #activity-grid { min-width: 1010px; }
+}

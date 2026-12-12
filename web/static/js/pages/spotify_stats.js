@@ -63,7 +63,94 @@ function updateStatsScopeUI() {
     if (pickupUsageRow) pickupUsageRow.classList.toggle("hidden", vinylPiStatsScope !== "vinyl");
 }
 
+// Calendar arithmetic in UTC keeps the server's local day labels intact across DST.
+function renderListeningActivity(activity) {
+    const card = document.getElementById("listening-activity");
+    if (!card) return;
+    card.hidden = !activity;
+    if (!activity) return;
+
+    const { year, today, days } = activity;
+    const counts = new Map(days.map(({ day, plays }) => [day, plays]));
+    const grid = document.getElementById("activity-grid");
+    const detail = document.getElementById("activity-detail");
+    const start = Date.UTC(year, 0, 1);
+    const length = (Date.UTC(year + 1, 0, 1) - start) / 86400000;
+    const first = (new Date(start).getUTCDay() + 6) % 7;
+    const weeks = Math.ceil((first + length) / 7);
+    grid.style.setProperty("--weeks", weeks);
+    const fragment = document.createDocumentFragment();
+    const label = (name, col, row) => {
+        const span = document.createElement("span");
+        span.textContent = name;
+        span.style.gridColumn = col;
+        span.style.gridRow = row;
+        fragment.append(span);
+    };
+    ["Mon", "Wed", "Fri"].forEach((name, i) => label(name, 1, 2 + i * 2));
+    const month = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
+    const dateLabel = new Intl.DateTimeFormat("en-US", {
+        weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
+    });
+    let total = 0;
+    let activeDays = 0;
+    const cells = [];
+    let selected;
+    const show = cell => {
+        if (selected) {
+            selected.tabIndex = -1;
+            selected.classList.remove("selected");
+        }
+        selected = cell;
+        cell.tabIndex = 0;
+        cell.classList.add("selected");
+        detail.textContent = cell.title;
+    };
+    const steps = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 };
+    for (let i = 0; i < length; i++) {
+        const date = new Date(start + i * 86400000);
+        const day = date.toISOString().slice(0, 10);
+        const column = 2 + Math.floor((first + i) / 7);
+        if (date.getUTCDate() === 1) label(month.format(date), column, 1);
+        const future = day > today;
+        const cell = document.createElement(future ? "i" : "button");
+        cell.style.gridColumn = column;
+        cell.style.gridRow = 2 + (first + i) % 7;
+        fragment.append(cell);
+        if (future) continue;
+        const plays = counts.get(day) || 0;
+        total += plays;
+        if (plays) activeDays++;
+        cell.type = "button";
+        cell.tabIndex = -1;
+        cell.dataset.level = plays >= 20 ? 4 : plays >= 10 ? 3 : plays >= 5 ? 2 : plays ? 1 : 0;
+        cell.title = dateLabel.format(date) + " · " + formatCount(plays, "play");
+        cell.setAttribute("aria-label", cell.title);
+        if (day === today) cell.setAttribute("aria-current", "date");
+        cell.onfocus = cell.onclick = () => show(cell);
+        cell.onmouseenter = () => { detail.textContent = cell.title; };
+        cell.onmouseleave = () => { detail.textContent = selected.title; };
+        cell.onkeydown = event => {
+            if (!(event.key in steps)) return;
+            event.preventDefault();
+            cells[i + steps[event.key]]?.focus();
+        };
+        cells.push(cell);
+    }
+    grid.replaceChildren(fragment);
+    document.getElementById("activity-summary").textContent =
+        year + " · " + formatCount(total, "play") + " · " + formatCount(activeDays, "active day");
+    detail.textContent = "";
+    if (cells.length) {
+        const current = cells.findLast(cell => cell.dataset.level !== "0") || cells.at(-1);
+        show(current);
+        const scroll = grid.parentElement;
+        scroll.scrollLeft = current.offsetLeft - scroll.clientWidth * 0.75;
+    }
+}
+
 function renderStats(data = {}) {
+    renderListeningActivity(data.activity);
     const minutes = Number(data.total_minutes_listened) || 0;
     const minutesElement = document.getElementById("stats-minutes");
     if (minutesElement) minutesElement.textContent = Math.round(minutes).toLocaleString();
