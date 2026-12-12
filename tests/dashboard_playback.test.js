@@ -53,14 +53,14 @@ const vinyl = {
     ...status, source: 'vinyl', recognition_source: 'shazam', playback_poll_ms: 5000,
 };
 
-test('vinyl clock corrects for server age, resyncs and expires', () => {
+test('vinyl clock corrects for server age, resyncs and holds at the end until fallback', () => {
     const anchor = makePlaybackAnchor(vinyl, 100);
     assert.equal(playbackPosition(anchor, 1100), 11500);
-    assert.equal(playbackPosition(anchor, 14600), null);
+    assert.equal(playbackPosition(anchor, 14600), 25000);
     const next = makePlaybackAnchor({ ...vinyl, progress_ms: 1200 }, 1100);
     assert.equal(playbackPosition(next, 1100), 1700);
     const end = makePlaybackAnchor({ ...vinyl, progress_ms: 29000 }, 100);
-    assert.equal(playbackPosition(end, 600), null);
+    assert.equal(playbackPosition(end, 600), 30000);
     const unknown = makePlaybackAnchor({ ...vinyl, duration_ms: null }, 100);
     assert.equal(playbackPosition(unknown, 1100), 11500);
 });
@@ -69,9 +69,16 @@ test('vinyl only trusts fresh, playing Shazam matches with a usable offset', () 
     for (const change of [
         { recognition_source: 'predicted' }, { recognition_source: 'unconfirmed' },
         { restored: true }, { is_playing: false }, { progress_ms: null }, { progress_ms: -1 },
-        { runout_detected: true }, { side_flip_prompt_active: true }, { error: 'audio' },
-        { server_time_ms: 100 }, { server_time_ms: 99000 }, { progress_ms: 29999 },
+        { runout_detected: true }, { side_flip_prompt_active: true }, { error: 'audio', is_playing: false },
+        { server_time_ms: 100 }, { progress_ms: 30001 },
     ]) {
         assert.equal(makePlaybackAnchor({ ...vinyl, ...change }), null);
     }
+});
+
+test('vinyl follows backend fallback even with long gaps and transient errors', () => {
+    const gap = { ...vinyl, duration_ms: 280000, server_time_ms: 99000 };
+    assert.equal(playbackPosition(makePlaybackAnchor(gap, 100), 1100), 90000);
+    assert.equal(playbackPosition(makePlaybackAnchor({ ...gap, error: 'retry' }, 100), 1100), 90000);
+    assert.equal(makePlaybackAnchor({ ...gap, is_playing: false }), null);
 });

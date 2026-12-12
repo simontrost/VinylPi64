@@ -198,7 +198,7 @@ impl Metadata {
         // Separate from the legacy Genius cache, so previously cached lyrics
         // cannot prevent LRCLIB from being tried after the update.
         let key = format!(
-            "lyrics:v2:{}",
+            "lyrics:v3:{}",
             json!([
                 normalize(artist),
                 normalize(title),

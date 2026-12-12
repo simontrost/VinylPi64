@@ -9,7 +9,6 @@ function playbackPosition(anchor, now = performance.now()) {
     if (!anchor) return null;
     const elapsed = anchor.playing ? Math.max(0, now - anchor.receivedAt) : 0;
     const position = anchor.position + Math.min(elapsed, anchor.remainingFreshMs);
-    if (anchor.vinyl && (elapsed >= anchor.remainingFreshMs || position >= anchor.duration)) return null;
     return Math.min(anchor.duration, position);
 }
 
@@ -18,7 +17,7 @@ function makePlaybackAnchor(status, now = performance.now()) {
     if (vinyl && (status.recognition_source !== "shazam" || status.is_playing !== true
         || status.runout_detected || status.side_flip_prompt_active)) return null;
     const knownDuration = validPlaybackNumber(status.duration_ms) && status.duration_ms > 0;
-    if ((!vinyl && status.source !== "spotify") || status.restored || status.error
+    if ((!vinyl && status.source !== "spotify") || status.restored || (!vinyl && status.error)
         || !validPlaybackNumber(status.progress_ms)
         || (!vinyl && !knownDuration)
         || !validPlaybackNumber(status.playback_observed_at)
@@ -26,15 +25,16 @@ function makePlaybackAnchor(status, now = performance.now()) {
     if (vinyl && status.server_time_ms < status.playback_observed_at) return null;
     const age = Math.max(0, status.server_time_ms - status.playback_observed_at);
     const poll = validPlaybackNumber(status.playback_poll_ms) ? status.playback_poll_ms : 2000;
-    const freshness = vinyl ? Math.max(15000, poll * 2 + 5000) : Math.max(5000, poll * 2 + 2000);
+    // Vinyl stops on the engine's fallback event, even during a capture.
+    // A second browser timeout would cut off longer fallback intervals.
+    const freshness = vinyl ? Infinity : Math.max(5000, poll * 2 + 2000);
     const playing = status.is_playing === true;
     if (playing && age > freshness) return null;
     // A Shazam offset can time lyrics even before a track length is available.
     const duration = knownDuration ? status.duration_ms : Infinity;
+    if (vinyl && status.progress_ms > duration) return null;
     const position = status.progress_ms + (playing ? age : 0);
-    if (vinyl && (position >= duration || age >= freshness)) return null;
     return {
-        vinyl,
         position: Math.min(duration, position),
         duration,
         receivedAt: now,
@@ -64,14 +64,6 @@ function updatePlayback(status) {
 function renderPlaybackClock() {
     const position = playbackPosition(playbackAnchor);
     const bar = document.getElementById("song-progress-track");
-    if (playbackAnchor?.vinyl && position === null) {
-        document.getElementById("song-playback-progress")?.classList.add("hidden");
-        if (Number.isFinite(playbackAnchor.duration)) {
-            document.getElementById("song-duration")?.classList.remove("hidden");
-            setText("song-duration", `Duration · ${formatDuration(playbackAnchor.duration)}`);
-        }
-        playbackAnchor = null;
-    }
     if (position !== null && playbackAnchor && Number.isFinite(playbackAnchor.duration) && bar) {
         const percent = 100 * position / playbackAnchor.duration;
         document.getElementById("song-progress-fill").style.width = `${percent}%`;

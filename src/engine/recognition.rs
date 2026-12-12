@@ -91,22 +91,10 @@ impl Capture<'_> {
             );
         }
         if cfg.debug.logs {
-            let method = match cfg.audio.recognition_mode {
-                RecognitionMode::Sampling => "Sampling",
-                RecognitionMode::Progressive => "Progressive recognition",
-            };
-            let result = track.as_ref().map_or_else(
-                || "No match".to_owned(),
-                |t| {
-                    let offset = t.extra.get("shazam_offset_seconds").map_or_else(|| "missing".to_owned(), ToString::to_string);
-                    let position = t.progress_ms.map_or_else(|| "unavailable".to_owned(), |ms| format!("{ms}ms"));
-                    format!("{} – {} · Shazam offset_s={offset} elapsed={elapsed_ms}ms position={position}", t.title, t.artist)
-                },
-            );
-            s.db.log(
-                "DEBUG",
-                &format!("{method}: {result} after {captured_seconds:.1}s"),
-            );
+            let message = track
+                .as_ref()
+                .map_or_else(|| "Shazam: No match".to_owned(), recognition_summary);
+            s.db.log("DEBUG", &message);
         }
         if let Some(t) = &mut track {
             let discogs_match = if selected_release.is_some() {
@@ -136,6 +124,15 @@ impl Capture<'_> {
             }),
         ))
     }
+}
+
+fn recognition_summary(track: &Track) -> String {
+    let mut message = format!("Shazam: {} – {}", track.title, track.artist);
+    if let Some(position) = track.progress_ms {
+        let seconds = position / 1000;
+        message.push_str(&format!(" · {}:{:02}", seconds / 60, seconds % 60));
+    }
+    message
 }
 
 async fn recognize(
@@ -183,6 +180,21 @@ fn set_vinyl_clock(t: &mut Track, elapsed_ms: i64, observed_at: i64, poll_second
 mod clock_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn compact_log_uses_minutes_and_seconds() {
+        let mut track = Track {
+            title: "Time".into(),
+            artist: "Pink Floyd".into(),
+            ..Track::default()
+        };
+        assert_eq!(recognition_summary(&track), "Shazam: Time – Pink Floyd");
+        track.progress_ms = Some(67105);
+        assert_eq!(
+            recognition_summary(&track),
+            "Shazam: Time – Pink Floyd · 1:07"
+        );
+    }
 
     #[test]
     fn shazam_clock_uses_first_match_and_includes_elapsed_once() {

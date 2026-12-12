@@ -138,6 +138,12 @@ fn best_match(
         .map(|(_, value)| value)
 }
 
+fn has_timing(value: &Value) -> bool {
+    value["synced_lines"]
+        .as_array()
+        .is_some_and(|lines| !lines.is_empty())
+}
+
 pub(super) struct Lrclib {
     next_request: Instant,
 }
@@ -157,17 +163,53 @@ impl Lrclib {
         album: &str,
         duration_ms: Option<i64>,
     ) -> Result<Option<Value>> {
-        // A rate-limit cooldown must not block a request waiting for lyrics.
+        // A broad search may omit the exact recording from the first page.
+        // Query its full signature first, keeping the same duration guard.
+        let mut exact = None;
+        if let Some(ms) = duration_ms.filter(|_| !album.trim().is_empty()) {
+            let request = client.get("https://lrclib.net/api/get").query(&[
+                ("artist_name", artist),
+                ("track_name", title),
+                ("album_name", album),
+                ("duration", &((ms + 500) / 1000).to_string()),
+            ]);
+            if let Ok(Some(record)) = self.request(request).await {
+                exact = best_match(&[record], artist, title, album, duration_ms);
+                if exact
+                    .as_ref()
+                    .is_some_and(|v| v["instrumental"] == true || has_timing(v))
+                {
+                    return Ok(exact);
+                }
+            }
+        }
+
+        let request = client
+            .get("https://lrclib.net/api/search")
+            .query(&[("artist_name", artist), ("track_name", title)]);
+        let records = match self.request(request).await {
+            Ok(Some(value)) => value,
+            Ok(None) => return Ok(exact),
+            Err(_) if exact.is_some() => return Ok(exact),
+            Err(error) => return Err(error),
+        };
+        let Some(records) = records.as_array() else {
+            bail!("Invalid LRCLIB search response")
+        };
+        let found = best_match(records, artist, title, album, duration_ms);
+        Ok(if found.as_ref().is_some_and(has_timing) {
+            found
+        } else {
+            exact.or(found)
+        })
+    }
+
+    async fn request(&mut self, request: reqwest::RequestBuilder) -> Result<Option<Value>> {
         if self.next_request > Instant::now() + Duration::from_secs(1) {
             return Ok(None);
         }
         tokio::time::sleep_until(self.next_request).await;
-        let response = client
-            .get("https://lrclib.net/api/search")
-            .query(&[("artist_name", artist), ("track_name", title)])
-            .timeout(Duration::from_secs(10))
-            .send()
-            .await;
+        let response = request.timeout(Duration::from_secs(6)).send().await;
         self.next_request = Instant::now() + Duration::from_millis(300);
         let response = response?;
         if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
@@ -180,9 +222,12 @@ impl Lrclib {
             self.next_request = Instant::now() + Duration::from_secs(retry.clamp(1, 86_400));
             bail!("LRCLIB rate limited");
         }
-        let records: Vec<Value> =
-            serde_json::from_slice(&net::bytes(response, 4 * 1024 * 1024).await?)?;
-        Ok(best_match(&records, artist, title, album, duration_ms))
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        Ok(Some(serde_json::from_slice(
+            &net::bytes(response, 4 * 1024 * 1024).await?,
+        )?))
     }
 }
 
@@ -217,6 +262,20 @@ mod tests {
         assert_eq!(result["synced_lines"][0]["time_ms"], 1000);
         assert!(best_match(&records, "Artist", "Song", "Album", Some(200_000)).is_none());
         assert!(best_match(&records, "Someone else", "Song", "Album", None).is_none());
+    }
+
+    #[test]
+    fn exact_recording_can_be_absent_from_broad_search() {
+        let album = "The Dark Side Of The Moon";
+        let lookup = |seconds: f64| {
+            let record = json!({"artistName":"Pink Floyd", "trackName":"Time", "albumName":album,
+                "duration":seconds, "syncedLyrics":"[02:18.17] test"});
+            best_match(&[record], "Pink Floyd", "Time", album, Some(403000))
+        };
+        for seconds in [392., 408., 414., 426.] {
+            assert!(lookup(seconds).is_none());
+        }
+        assert!(has_timing(&lookup(401.9983669).unwrap()));
     }
 
     #[test]

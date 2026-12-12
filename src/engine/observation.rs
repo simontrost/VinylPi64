@@ -15,6 +15,19 @@ use anyhow::Result;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
+// A missed capture is not a pause. Keep the last Shazam clock until the
+// display changes to fallback. Never restart a stopped or restored clock.
+fn keep_vinyl_clock(status: &Value, display_fallback: bool, fallback_due: bool) -> bool {
+    !display_fallback
+        && !fallback_due
+        && status["source"] == "vinyl"
+        && status["recognition_source"] == "shazam"
+        && status["is_playing"] == true
+        && status["restored"] != true
+        && status["progress_ms"].is_number()
+        && status["playback_observed_at"].is_number()
+}
+
 fn side_flip_fields(v: &mut Value, last: Option<&Track>, side: &str) {
     v["side_flip_to_side"] = json!(side);
     for (field, key) in [
@@ -160,6 +173,13 @@ impl Engine {
                             status["is_playing"] = json!(false);
                             status["progress_ms"] = Value::Null;
                             status["playback_observed_at"] = Value::Null;
+                        }
+                        if mode == Mode::Vinyl {
+                            let due = fallback_since.is_some_and(|start| {
+                                start.elapsed().as_secs_f64() >= cfg.fallback.after_seconds
+                            });
+                            status["is_playing"] =
+                                json!(keep_vinyl_clock(&status, display_fallback, due));
                         }
                         self.status.send_replace(status);
                     }
@@ -778,7 +798,10 @@ impl Engine {
                                     v["playback_observed_at"] = Value::Null;
                                 }
                             }
-                            v["is_playing"] = json!(false);
+                            v["is_playing"] = json!(
+                                mode == Mode::Vinyl
+                                    && keep_vinyl_clock(&v, display_fallback, fallback_due)
+                            );
                             v["side_flip_prompt_active"] = json!(active_flip);
                             if active_flip {
                                 let side = flip.as_deref().unwrap_or_default();
@@ -819,5 +842,24 @@ impl Engine {
             unavailable,
             audio_warning_last_logged,
         }
+    }
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::*;
+
+    #[test]
+    fn misses_do_not_stop_or_restart_the_clock_before_fallback() {
+        let mut status = json!({"source":"vinyl","recognition_source":"shazam",
+            "is_playing":true,"progress_ms":67105,"playback_observed_at":1000});
+        for _ in 0..3 {
+            status["is_playing"] = json!(keep_vinyl_clock(&status, false, false));
+            assert_eq!(status["is_playing"], true);
+        }
+        assert!(!keep_vinyl_clock(&status, true, false));
+        assert!(!keep_vinyl_clock(&status, false, true));
+        status["is_playing"] = json!(false);
+        assert!(!keep_vinyl_clock(&status, false, false));
     }
 }
