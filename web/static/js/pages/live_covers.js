@@ -35,7 +35,9 @@
 
     async function loadSource(current, button) {
         const source = button.dataset.source;
-        const image = button.querySelector("img");
+        // Use a fresh element so reopening the dialog cannot reuse a stale image request.
+        const image = new Image();
+        image.alt = button.querySelector("img").alt;
         const note = button.querySelector("small");
         try {
             const response = await fetch(current.url + "/source/" + source, {
@@ -43,12 +45,22 @@
             });
             if (!response.ok) throw new Error((await response.json()).error);
             const token = response.headers.get("x-cover-token");
+            if (!token) throw new Error("Missing preview token. Reopen this album.");
             const blob = await response.blob();
-            if (session !== current || !token) return;
-            image.src = URL.createObjectURL(blob);
-            current.urls.push(image.src);
-            await image.decode();
             if (session !== current) return;
+            if (!blob.size || !blob.type.startsWith("image/")) {
+                throw new Error("The server returned no image.");
+            }
+            // Wait for the load event instead of calling decode() on a hidden image.
+            await new Promise((resolve, reject) => {
+                image.onload = resolve;
+                image.onerror = () => reject(new Error("Could not display this cover."));
+                current.controller.signal.addEventListener("abort", reject, { once: true });
+                image.src = URL.createObjectURL(blob);
+                current.urls.push(image.src);
+            });
+            if (session !== current) return;
+            button.querySelector("img").replaceWith(image);
             button.dataset.token = token;
             note.hidden = true;
             image.hidden = false;

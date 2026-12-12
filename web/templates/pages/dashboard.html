@@ -13,7 +13,7 @@
     <script src="{{ url_for('static', filename='js/pages/dashboard/album_tracklist.js') }}?v=20261211-quiet" defer></script>
     <script src="{{ url_for('static', filename='js/pages/dashboard/status.js') }}?v=20261211-discogs-link" defer></script>
     <script src="{{ url_for('static', filename='js/pages/dashboard/playback.js') }}?v=20261212-hold" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/dashboard/lyrics.js') }}?v=20261212-lyrics2" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/dashboard/lyrics.js') }}?v=20261212-lyrics3" defer></script>
     <script src="{{ url_for('static', filename='js/pages/dashboard/track_info.js') }}?v=20261211-shelf2" defer></script>
     <script src="{{ url_for('static', filename='js/pages/dashboard.js') }}?v=20261211-quiet" defer></script>
     <script src="{{ url_for('static', filename='js/pages/spotify_dashboard.js') }}?v=20261211-shelf2" defer></script>
@@ -172,7 +172,6 @@
                         <span class="vinyl-loader" aria-hidden="true"></span>
                         <span>Looking up lyrics…</span>
                     </div>
-                    <div class="song-duration hidden" id="lyrics-source"></div>
                     <pre id="lyrics-box" class="lyrics-box hidden collapsed"></pre>
                     <button
                         id="btn-lyrics-toggle"

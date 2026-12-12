@@ -14,16 +14,7 @@ function findActiveLyric(lines, position) {
     return low - 1;
 }
 
-function showLyricsSource(source, timed = false) {
-    const label = document.getElementById("lyrics-source");
-    if (!label) return;
-    const provider = source === "lrclib" && !timed ? "LRCLIB" : source === "genius" ? "Genius" : "";
-    label.textContent = provider ? provider + (timed ? " · Timed lyrics" : " · Plain text") : "";
-    label.classList.toggle("hidden", !provider);
-}
-
 function clearSyncedLyrics() {
-    showLyricsSource(null);
     vinylLyrics = null;
     syncedLyricLines = [];
     activeLyricIndex = -1;
@@ -41,11 +32,9 @@ function updateSyncedLyrics(position, forceScroll = false) {
         activeLyricIndex = -1;
         box.classList.remove("synced");
         box.textContent = vinylLyrics.lyrics;
-        showLyricsSource(vinylLyrics.source);
         box.scrollTop = 0;
     } else if (vinylLyrics && position !== null && !syncedLyricLines.length) {
         if (!renderSyncedLyrics(box, vinylLyrics.synced_lines)) return;
-        showLyricsSource(vinylLyrics.source, true);
         forceScroll = true;
     }
     if (!syncedLyricLines.length) return;
@@ -180,7 +169,6 @@ async function loadLyrics() {
         } else {
             box.textContent = result.lyrics;
         }
-        showLyricsSource(result.source, syncedLyricLines.length > 0);
         toggleButton.classList.remove("hidden");
         setLyricsToggleState(true);
     } catch (error) {
