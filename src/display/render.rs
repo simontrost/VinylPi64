@@ -131,6 +131,8 @@ pub(super) fn time_to_next_pixel(elapsed: Duration, pixels_per_second: f64) -> D
 }
 
 pub struct Composition {
+    pub(super) live: Vec<RgbImage>,
+    pub(super) cover_rect: (u32, u32),
     pub base: RgbImage,
     pub lines: Vec<(RgbImage, u32)>,
     pub background: [u8; 3],
@@ -181,6 +183,7 @@ impl Composition {
             + fields.len().saturating_sub(1) as u32 * c.line_spacing_margin as u32;
         let mut y = c.top_margin as u32;
         let mut base = RgbImage::from_pixel(64, 64, Rgb(bg));
+        let mut cover_rect = (0, 0);
         if c.show_cover {
             let available = 64u32.saturating_sub(
                 y + text_height
@@ -191,6 +194,7 @@ impl Composition {
                     },
             );
             let size = (c.cover_size as u32).min(available).max(1);
+            cover_rect = (size, y);
             let resized =
                 image::imageops::resize(&cover, size, size, image::imageops::FilterType::Triangle);
             image::imageops::overlay(&mut base, &resized, ((64 - size) / 2) as i64, y as i64);
@@ -203,6 +207,8 @@ impl Composition {
             y += c.font_size as u32 + c.line_spacing_margin as u32;
         }
         Ok(Self {
+            live: Vec::new(),
+            cover_rect,
             base,
             lines,
             background: bg,
@@ -216,8 +222,31 @@ impl Composition {
             .max()
             .unwrap_or(64)
     }
+    pub(super) fn set_live_frames(&mut self, frames: Vec<RgbImage>) {
+        let size = self.cover_rect.0;
+        if size != 0 {
+            self.live = frames
+                .into_iter()
+                .map(|img| {
+                    image::imageops::resize(&img, size, size, image::imageops::FilterType::Triangle)
+                })
+                .collect();
+        }
+    }
     pub fn frame(&self, offset: u32) -> RgbImage {
+        self.frame_at(offset, 0)
+    }
+    pub(super) fn frame_at(&self, offset: u32, index: usize) -> RgbImage {
         let mut frame = self.base.clone();
+        if !self.live.is_empty() {
+            let (size, y) = self.cover_rect;
+            image::imageops::overlay(
+                &mut frame,
+                &self.live[index % self.live.len()],
+                ((64 - size) / 2) as i64,
+                y as i64,
+            );
+        }
         let cycle = self.scroll_cycle();
         for (sprite, y) in &self.lines {
             if sprite.width() <= 64 {
@@ -238,6 +267,9 @@ impl Composition {
         frame
     }
     pub fn animated(&self) -> bool {
+        !self.live.is_empty() || self.scrolling()
+    }
+    pub(super) fn scrolling(&self) -> bool {
         self.lines.iter().any(|(s, _)| s.width() > 64)
     }
 }
@@ -255,6 +287,21 @@ pub(super) fn rgb_animation_plan(
         return (vec![0], 100);
     };
     let cycle = c.scroll_cycle();
+    if !c.live.is_empty() {
+        let n = c.live.len() as u32;
+        if !c.scrolling() {
+            return (vec![0; n as usize], super::live::DELAY_MS);
+        }
+        // Fit complete artwork loops and one full text pass in the device buffer.
+        let duration = 1000. * f64::from(cycle) / marquee_speed;
+        let loops = (duration / f64::from(super::live::DELAY_MS * n)).round() as u32;
+        let count = n * loops.clamp(1, RGB_ANIMATION_MAX_FRAMES / n);
+        let offsets = (0..count).map(|i| i * cycle / count).collect();
+        return (
+            offsets,
+            (duration / f64::from(count)).round().max(20.) as u32,
+        );
+    }
     let count = cycle.min(RGB_ANIMATION_MAX_FRAMES);
     let offsets = (0..count).map(|i| i * cycle / count).collect();
     let delay_ms = (1000.0 * f64::from(cycle) / (f64::from(count) * marquee_speed))
@@ -287,6 +334,7 @@ pub(super) fn rgb_animation_payload(
 fn shared_gif_palette(composition: &Composition) -> Vec<u8> {
     let mut histogram = BTreeMap::<[u8; 3], (u64, [u64; 3])>::new();
     for (img, weight) in std::iter::once((&composition.base, 4_u64))
+        .chain(composition.live.iter().map(|img| (img, 1_u64)))
         .chain(composition.lines.iter().map(|(sprite, _)| (sprite, 1_u64)))
     {
         for pixel in img.pixels() {
@@ -361,12 +409,21 @@ pub(super) fn write_pixoo_gif(
         // Preserve the full shared scrolling cycle, but cap its frame count.
         let step = cycle.div_ceil(512).max(1) as usize;
         let mut colors = HashMap::new();
-        for offset in (0..cycle).step_by(step) {
-            let rgb = c.frame(offset);
+        let (offsets, delay) = if c.live.is_empty() {
+            (
+                (0..cycle).step_by(step).collect::<Vec<_>>(),
+                ((step as f64 * 100. / marquee_speed).round() as u16).max(2),
+            )
+        } else {
+            let (offsets, ms) = rgb_animation_plan(Some(c), marquee_speed);
+            (offsets, ms.div_ceil(10).min(u16::MAX as u32) as u16)
+        };
+        for (index, offset) in offsets.into_iter().enumerate() {
+            let rgb = c.frame_at(offset, index);
             let frame = gif::Frame {
                 width: 64,
                 height: 64,
-                delay: ((step as f64 * 100. / marquee_speed).round() as u16).max(2),
+                delay,
                 buffer: std::borrow::Cow::Owned(gif_indices(&rgb, &palette, &mut colors)),
                 ..Default::default()
             };

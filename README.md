@@ -298,6 +298,18 @@ data/global/vinylpi.db
 
 This database contains song history, play counts, listening statistics, caches, and the current dashboard state.
 
+## Living covers (optional)
+
+Add `OPENAI_API_KEY=your_project_key` to the private `vinylpi.env` and restart the service. Leave it unset to hide Living covers and disable playback and generation. Your OpenAI project needs billing and GIF preview access for GPT-Image-2.6 Flare. Only enable this on a trusted LAN. Anyone with dashboard access can initiate paid requests. Use a dedicated API project and monitor its usage.
+
+1. Open a synced Discogs record in Record Shelf and select the sparkle button.
+2. Review the artwork and confirm the API charge. VinylPi64 sends a 512 × 512 copy and a fixed animation prompt. Closing the dialog does not cancel the job. Reopen it for status, preview and download.
+3. Choose **Settings → Display → Album covers → Live** and save. Static is the default. Playback only reads local files. Albums without a saved animation use normal artwork.
+
+The data directory contains `living_covers/<album hash>/original.gif` and `pixoo.gif`. Album artist and normalized title identify a shared animation across compatible editions. Back up this directory with your database. The Pixoo master has up to 16 frames. Scrolling text can require multiple loops in one device upload.
+
+One job can run at a time. A saved album cannot be generated twice. Each database allows three paid attempts per rolling 24 hours with at least 60 seconds between them. The reservation is stored before sending, including failed or timed-out calls. No automatic retries. These are request limits, not a monetary cap. Different test deployments with separate data directories have separate limits.
+
 ## Optional: API token
 
 Home Assistant control endpoints (`/api/ha/*`) require an API token:

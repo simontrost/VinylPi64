@@ -37,6 +37,12 @@
     let drag = null;
     let pointerDragged = false;
 
+    document.getElementById("shelf-live")?.addEventListener("click", () => {
+        if (!spin && records[active]) {
+            document.dispatchEvent(new CustomEvent("vinylpi:living-cover", { detail: records[active] }));
+        }
+    });
+
     function coverFor(index) {
         if (covers.has(index)) return covers.get(index);
         const record = records[index];

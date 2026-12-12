@@ -152,7 +152,7 @@ impl Pixoo {
             }
             let rendered;
             let frame = if let Some(c) = composition {
-                rendered = c.frame(offset);
+                rendered = c.frame_at(offset, index);
                 &rendered
             } else {
                 still.context("No RGB frame")?

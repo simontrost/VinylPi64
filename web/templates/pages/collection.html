@@ -4,11 +4,13 @@
 {% block navigation %}{% endblock %}
 
 {% block page_styles %}
+    {% if live_covers %}<link rel="stylesheet" href="/static/css/pages/live_covers.css?v=1">{% endif %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/collection.css') }}?v=5">
 {% endblock %}
 {% block page_scripts %}
     <script src="{{ url_for('static', filename='js/pages/random_record.js') }}?v=20261212-shelf" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=5" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=6" defer></script>
+    {% if live_covers %}<script src="/static/js/pages/live_covers.js?v=1" defer></script>{% endif %}
 {% endblock %}
 
 {% block content %}
@@ -54,6 +56,11 @@
                 <p id="shelf-artist"></p>
             </div>
             <div class="record-shelf-actions">
+                {% if live_covers %}
+                <button type="button" id="shelf-live" class="record-shelf-random" aria-label="Living cover" title="Living cover">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4l2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4zM19 1v6m-3-3h6"/></svg>
+                </button>
+                {% endif %}
                 <button type="button" class="record-shelf-random" id="shelf-random"
                         aria-label="Suggest a record from this folder" title="Suggest a record from this folder" disabled>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -85,4 +92,21 @@
         <a href="/settings.html#section-discogs" id="shelf-settings" hidden>Open Discogs settings</a>
     </div>
 </main>
+{% if live_covers %}
+<dialog id="living-cover" aria-labelledby="live-heading">
+    <form method="dialog"><button aria-label="Close" autofocus>×</button></form>
+    <h2 id="live-heading">Living cover</h2>
+    <img id="live-image" width="160" height="160" alt="Album artwork">
+    <strong id="live-album"></strong>
+    <span id="live-artist"></span>
+    <p id="live-message" role="status"></p>
+    <div id="live-confirm" hidden>
+        <p>Send this cover to OpenAI to create a looping GIF with up to 16 frames. API charges apply, even if you close this window.</p>
+        <small>GPT-Image-2.6 Flare · Medium · Up to 3 attempts per 24 hours</small>
+        <label><input id="live-consent" type="checkbox"> I agree to the API charge.</label>
+        <button type="button" class="btn-primary" id="live-generate" disabled>Generate cover</button>
+    </div>
+    <a id="live-download" download="living-cover.gif" hidden>Download 64 × 64 GIF</a>
+</dialog>
+{% endif %}
 {% endblock %}

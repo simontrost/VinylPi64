@@ -16,6 +16,7 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 pub struct App {
+    pub(super) live_jobs: super::live::Jobs,
     pub root: PathBuf,
     pub data: PathBuf,
     pub config: Arc<ConfigStore>,
@@ -44,6 +45,7 @@ impl App {
         let tasks = TaskTracker::new();
         let cancel = CancellationToken::new();
         let mut templates = minijinja::Environment::new();
+        templates.add_global("live_covers", crate::display::live::enabled());
         templates.set_loader(minijinja::path_loader(root.join("web/templates")));
         templates.add_function(
             "url_for",
@@ -73,6 +75,7 @@ impl App {
             },
         );
         let app = Arc::new(Self {
+            live_jobs: Default::default(),
             root,
             data,
             config,

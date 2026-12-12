@@ -1,3 +1,4 @@
+pub(crate) mod live;
 mod pixoo;
 mod render;
 pub use pixoo::Pixoo;
@@ -162,7 +163,25 @@ impl Display {
                     Content::Track(t) => {
                         // Artwork is optional. A CDN outage or a broken URL must not
                         // suppress the Pixoo update for an otherwise valid song.
-                        let cover = if let Some(url) = &t.cover_url {
+                        let frames = if cfg.image.live_covers
+                            && cfg.image.show_cover
+                            && live::enabled()
+                            && let Some(dir) = live::for_track(&data, &db, &t)
+                            && dir.join("pixoo.gif").is_file()
+                        {
+                            match tokio::task::spawn_blocking(move || live::load(&dir)).await? {
+                                Ok(frames) => frames,
+                                Err(e) => {
+                                    db.log("WARNING", &format!("Using static artwork: {e}"));
+                                    Vec::new()
+                                }
+                            }
+                        } else {
+                            Vec::new()
+                        };
+                        let cover = if let Some(first) = frames.first() {
+                            DynamicImage::ImageRgb8(first.clone())
+                        } else if let Some(url) = &t.cover_url {
                             let downloaded = async {
                                 let u = url::Url::parse(url)?;
                                 ensure!(
@@ -192,7 +211,8 @@ impl Display {
                         } else {
                             DynamicImage::new_rgb8(64, 64)
                         };
-                        let c = Composition::new(&root, &cfg, &t, cover)?;
+                        let mut c = Composition::new(&root, &cfg, &t, cover)?;
+                        c.set_live_frames(frames);
                         let mut persisted_status: Option<(Mode, Value)> = None;
                         status.send_if_modified(|v| {
                             if v["artist"] == t.artist && v["title"] == t.title {
@@ -341,19 +361,37 @@ impl Display {
                     };
                     let elapsed = scroll_started.elapsed();
                     let offset = marquee_offset(elapsed, cfg.image.marquee_speed);
-                    if animated && last_sent_offset == Some(offset) {
-                        tokio::time::sleep(time_to_next_pixel(elapsed, cfg.image.marquee_speed))
-                            .await;
+                    let live_index = (elapsed.as_millis() / u128::from(live::DELAY_MS)) as usize;
+                    let stamp = composition.as_ref().map(|c| {
+                        (
+                            if c.scrolling() { offset } else { 0 },
+                            if c.live.is_empty() { 0 } else { live_index },
+                        )
+                    });
+                    if animated && last_sent_offset == stamp {
+                        let mut wait = time_to_next_pixel(elapsed, cfg.image.marquee_speed);
+                        if composition.as_ref().is_some_and(|c| !c.live.is_empty()) {
+                            let next = Duration::from_millis(
+                                u64::from(live::DELAY_MS)
+                                    - elapsed.as_millis() as u64 % u64::from(live::DELAY_MS),
+                            );
+                            wait = if composition.as_ref().is_some_and(Composition::scrolling) {
+                                wait.min(next)
+                            } else {
+                                next
+                            };
+                        }
+                        tokio::time::sleep(wait).await;
                         continue;
                     }
                     let frame = if let Some(c) = &composition {
-                        c.frame(offset)
+                        c.frame_at(offset, live_index)
                     } else {
                         still.as_ref().context("No frame")?.clone()
                     };
                     let send_started = Instant::now();
                     self.pixoo.frame(&frame, revision, &self.generation).await?;
-                    last_sent_offset = Some(offset);
+                    last_sent_offset = stamp;
                     if perf_enabled && animated {
                         perf_frames += 1;
                         perf_send_duration += send_started.elapsed();

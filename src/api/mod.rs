@@ -5,6 +5,7 @@ mod automation;
 mod config;
 mod discogs;
 mod error;
+mod live;
 mod logs;
 mod metadata;
 mod pages;
@@ -135,6 +136,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/ha/music_mode/off", post(automation::mode_off))
         .route("/api/ha/on", post(automation::power_on))
         .route("/api/ha/off", post(automation::power_off))
+        .route("/api/live-covers/{id}", get(live::status).post(live::start))
+        .route("/api/live-covers/{id}/preview", get(live::preview))
         .route("/api/logs", get(logs::logs))
         .route("/api/logs/summary", get(logs::logs_summary))
         .route("/api/logs/clear", post(logs::logs_clear))

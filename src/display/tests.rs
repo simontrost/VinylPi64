@@ -19,6 +19,8 @@ fn vinylpixel_uses_whole_pixels_at_five_pixel_height() {
 #[test]
 fn frame_dimensions() {
     let c = Composition {
+        live: Vec::new(),
+        cover_rect: (0, 0),
         base: RgbImage::from_pixel(64, 64, Rgb([12, 34, 56])),
         lines: vec![],
         background: [12, 34, 56],
@@ -30,6 +32,8 @@ fn frame_dimensions() {
 #[test]
 fn bounded_animation_cycle() {
     let c = Composition {
+        live: Vec::new(),
+        cover_rect: (0, 0),
         base: RgbImage::new(64, 64),
         lines: vec![(RgbImage::new(140, 5), 55)],
         background: [0, 0, 0],
@@ -46,6 +50,8 @@ fn bounded_animation_cycle() {
 #[test]
 fn static_animation() {
     let c = Composition {
+        live: Vec::new(),
+        cover_rect: (0, 0),
         base: RgbImage::new(64, 64),
         lines: vec![(RgbImage::new(64, 5), 55)],
         background: [0, 0, 0],
@@ -99,6 +105,8 @@ fn static_track_gif() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("stationary-track.gif");
     let composition = Composition {
+        live: Vec::new(),
+        cover_rect: (0, 0),
         base: RgbImage::from_pixel(64, 64, Rgb([12, 34, 56])),
         lines: vec![],
         background: [12, 34, 56],
@@ -112,4 +120,80 @@ fn static_track_gif() {
     assert_eq!((reader.width(), reader.height()), (64, 64));
     assert!(reader.read_next_frame().unwrap().is_some());
     assert!(reader.read_next_frame().unwrap().is_none());
+}
+
+fn sample_cover(n: usize) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = gif::Encoder::new(&mut bytes, 80, 80, &[]).unwrap();
+        for i in 0..n {
+            let frame = RgbImage::from_pixel(80, 80, Rgb([i as u8 * 12, 40, 120]));
+            encoder
+                .write_frame(&gif::Frame::from_rgb_speed(80, 80, frame.as_raw(), 10))
+                .unwrap();
+        }
+    }
+    bytes
+}
+
+#[test]
+fn live_cover_cache_validates_and_publishes_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = live::folder(tmp.path(), "Artist", "Album");
+    assert_eq!(
+        dir,
+        live::folder(tmp.path(), "ARTIST", "Album (2011 Remaster)")
+    );
+    for invalid in [vec![1, 2], sample_cover(1), sample_cover(17)] {
+        assert!(live::save(&dir, &invalid).is_err());
+        assert!(!dir.exists());
+    }
+    let bytes = sample_cover(16);
+    live::save(&dir, &bytes).unwrap();
+    assert!(live::save(&dir, &sample_cover(2)).is_err());
+    assert_eq!(std::fs::read(dir.join("original.gif")).unwrap(), bytes);
+    let frames = live::load(&dir).unwrap();
+    assert_eq!(frames.len(), 16);
+    assert!(frames.iter().all(|img| img.dimensions() == (64, 64)));
+}
+
+#[test]
+fn living_artwork_preserves_layout_and_device_loops() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("art");
+    live::save(&dir, &sample_cover(16)).unwrap();
+    let mut cfg = Config::default();
+    let track = Track {
+        title: "Time".into(),
+        artist: "Pink Floyd".into(),
+        ..Default::default()
+    };
+    for size in [32, 46, 64] {
+        cfg.image.cover_size = size as f64;
+        let mut c =
+            Composition::new(root, &cfg, &track, image::DynamicImage::new_rgb8(64, 64)).unwrap();
+        c.set_live_frames(live::load(&dir).unwrap());
+        assert_eq!(c.live[0].width(), size.min(47));
+        let a = c.frame_at(0, 0);
+        let b = c.frame_at(0, 12);
+        assert_ne!(a.get_pixel(32, 20), b.get_pixel(32, 20));
+        assert_eq!(&a.as_raw()[48 * 64 * 3..], &b.as_raw()[48 * 64 * 3..]);
+        let (offsets, ms) = rgb_animation_plan(Some(&c), 20.);
+        assert_eq!((offsets.len(), ms), (16, 150));
+        let path = tmp.path().join("out.gif");
+        write_pixoo_gif(&path, Some(&c), None, 20.).unwrap();
+        let mut decoded = gif::DecodeOptions::new()
+            .read_info(std::fs::File::open(path).unwrap())
+            .unwrap();
+        let mut count = 0;
+        while let Some(frame) = decoded.read_next_frame().unwrap() {
+            assert_eq!(frame.delay, 15);
+            count += 1;
+        }
+        assert_eq!(count, 16);
+        c.lines.push((RgbImage::new(145, 5), 55));
+        let (offsets, _) = rgb_animation_plan(Some(&c), 20.);
+        assert!(offsets.len() <= 59 && offsets.len() % 16 == 0 && offsets.last().unwrap() > &145);
+    }
 }

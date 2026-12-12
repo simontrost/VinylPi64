@@ -54,6 +54,8 @@ pub struct Audio {
 pub struct Image {
     pub canvas_size: f64,
     pub show_cover: bool,
+    #[serde(default)]
+    pub live_covers: bool,
     pub show_artist: bool,
     pub show_title: bool,
     pub show_album: bool,

@@ -1,0 +1,48 @@
+.record-shelf .record-shelf-actions {
+    grid-template-columns: 44px 44px auto 44px;
+}
+#shelf-live { color: var(--yellow); }
+#living-cover {
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 20px;
+    padding: 22px;
+    text-align: center;
+    width: min(390px, 92vw);
+    max-height: 92svh;
+    overflow-y: auto;
+    margin: auto;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+#living-cover::backdrop { background: rgb(0 0 0 / 72%); }
+#living-cover [hidden] { display: none; }
+#living-cover h2 { font-size: 20px; margin: 0 32px 16px; }
+#living-cover form button {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 40px;
+    padding: 0;
+    font-size: 24px;
+}
+#live-image {
+    display: block;
+    margin: 0 auto 12px;
+    border-radius: 10px;
+    object-fit: cover;
+}
+#live-image.is-live { image-rendering: pixelated; }
+#live-album, #live-artist { display: block; }
+#living-cover p, #live-artist { font-size: 14px; color: var(--muted); }
+#living-cover small { display: block; color: var(--muted); font-size: 12px; }
+#live-confirm label { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 16px 0; font-size: 14px; }
+#live-generate { width: 100%; }
+#live-generate:disabled { opacity: .5; cursor: default; }
+#live-download { color: var(--yellow); font-size: 14px; }
+#live-message:empty { display: none; }
+@media (max-width: 365px) {
+    .record-shelf .record-shelf-actions { grid-template-columns: 40px 40px auto 40px; gap: 4px; }
+    .record-shelf .record-shelf-play { padding-inline: 8px; }
+}
