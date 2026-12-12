@@ -1,14 +1,17 @@
 (() => {
     const gallery = document.getElementById("shelf-gallery");
+    const stage = document.getElementById("shelf-stage");
     const viewport = document.getElementById("shelf-scroll");
     const track = document.getElementById("shelf-track");
     const prev = document.getElementById("shelf-prev");
     const next = document.getElementById("shelf-next");
     const title = document.getElementById("shelf-title");
     const artist = document.getElementById("shelf-artist");
+    const caption = document.getElementById("shelf-caption");
     const position = document.getElementById("shelf-position");
     const pressingAnnouncement = document.getElementById("shelf-pressing-announcement");
     const play = document.getElementById("shelf-play");
+    const random = document.getElementById("shelf-random");
     const hint = document.getElementById("shelf-play-hint");
     const help = document.getElementById("shelf-play-help");
     const folder = document.getElementById("shelf-folder");
@@ -30,6 +33,7 @@
     let target = null;
     let frame = 0;
     let settleTimer = 0;
+    let spin = null;
     let drag = null;
     let pointerDragged = false;
 
@@ -203,7 +207,7 @@
                 cover.removeAttribute("title");
             }
         }
-        if (active === index) return;
+        if (spin || active === index) return;
         active = index;
         pressingAnnouncement.textContent = "";
         if (coverHadFocus) covers.get(index).focus({ preventScroll: true });
@@ -214,15 +218,17 @@
         prev.disabled = active === 0;
         next.disabled = active === records.length - 1;
         play.disabled = saving || !matchingEnabled;
+        random.disabled = saving || records.length < 2;
     }
 
     function measure() {
         if (gallery.hidden || !records.length) return;
         // The cover width follows the viewport and provides the sleeve spacing.
         const coverWidth = coverFor(Math.max(0, active)).offsetWidth;
+        const center = spin ? viewport.scrollLeft / step : Math.max(0, active);
         step = Math.max(42, Math.round(coverWidth * 0.43));
         track.style.width = `${viewport.clientWidth + (records.length - 1) * step}px`;
-        viewport.scrollLeft = Math.max(0, active) * step;
+        viewport.scrollLeft = center * step;
         render();
         const cover = covers.get(active);
         if (cover?.getAttribute("aria-pressed") === "true") fitPressing(cover);
@@ -241,6 +247,7 @@
     viewport.addEventListener("scroll", () => {
         if (!frame) frame = requestAnimationFrame(render);
         clearTimeout(settleTimer);
+        if (spin) return;
         settleTimer = setTimeout(() => {
             if (drag?.moved) return;
             target = null;
@@ -318,11 +325,57 @@
     next.addEventListener("click", () => goTo((target ?? active) + 1));
     new ResizeObserver(measure).observe(viewport);
 
+    function stopSpin() {
+        if (!spin) return;
+        spin.cancel();
+        spin = null;
+        stage.inert = false;
+        random.removeAttribute("aria-disabled");
+        caption.removeAttribute("aria-busy");
+    }
+
+    function landOnRecord(index) {
+        stopSpin();
+        viewport.scrollLeft = index * step;
+        cancelAnimationFrame(frame);
+        render();
+    }
+
+    random.addEventListener("click", () => {
+        if (active < 0 || drag || spin || saving || records.length < 2) return;
+        // Draw from every record in the current folder except the selected one.
+        const draw = Math.floor(Math.random() * (records.length - 1));
+        const index = draw >= active ? draw + 1 : draw;
+        const start = viewport.scrollLeft / step;
+        clearTimeout(settleTimer);
+        target = null;
+        if (reduceMotion.matches || Math.abs(start - index) * step < 1) {
+            landOnRecord(index);
+            return;
+        }
+
+        stage.inert = true;
+        random.setAttribute("aria-disabled", "true");
+        caption.setAttribute("aria-busy", "true");
+        play.disabled = true;
+        spin = {
+            index,
+            cancel: animateRecordSpin(start, index,
+                position => { viewport.scrollLeft = position * step; },
+                () => landOnRecord(index)),
+        };
+    });
+
+    reduceMotion.addEventListener("change", event => {
+        if (event.matches && spin) landOnRecord(spin.index);
+    });
+
     play.addEventListener("click", async () => {
         const record = records[active];
-        if (!record || saving || !matchingEnabled) return;
+        if (!record || spin || saving || !matchingEnabled) return;
         saving = true;
         play.disabled = true;
+        random.disabled = true;
         folder.disabled = true;
         order.disabled = true;
         message.textContent = "Starting vinyl recognition…";
@@ -339,12 +392,14 @@
             message.textContent = error.message || "Could not select this record.";
             saving = false;
             play.disabled = false;
+            random.disabled = records.length < 2;
             folder.disabled = false;
             order.disabled = false;
         }
     });
 
     function arrangeRecords() {
+        stopSpin();
         const folderId = Number(folder.value);
         records = allRecords.filter(record => !folderId || record.folder_id === folderId);
         if (order.value === "shuffle") {

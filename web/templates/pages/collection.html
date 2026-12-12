@@ -4,10 +4,11 @@
 {% block navigation %}{% endblock %}
 
 {% block page_styles %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/collection.css') }}?v=4">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/collection.css') }}?v=5">
 {% endblock %}
 {% block page_scripts %}
-    <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=4" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/random_record.js') }}?v=20261212-shelf" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=5" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -33,7 +34,7 @@
     </header>
 
     <div id="shelf-gallery" class="record-shelf-gallery" hidden>
-        <div class="record-shelf-stage">
+        <div id="shelf-stage" class="record-shelf-stage">
             <div id="shelf-scroll" class="record-shelf-scroll" tabindex="0" role="region" aria-label="Browse records"
                  aria-keyshortcuts="ArrowLeft ArrowRight Home End Enter Space Escape">
                 <div id="shelf-track" class="record-shelf-track"></div>
@@ -52,7 +53,18 @@
                 <h2 id="shelf-title"></h2>
                 <p id="shelf-artist"></p>
             </div>
-            <div class="record-shelf-play-row">
+            <div class="record-shelf-actions">
+                <button type="button" class="record-shelf-random" id="shelf-random"
+                        aria-label="Suggest a record from this folder" title="Suggest a record from this folder" disabled>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="3" y="3" width="18" height="18" rx="4"/>
+                        <g fill="currentColor" stroke="none">
+                            <circle cx="7.5" cy="7.5" r="1.3"/><circle cx="16.5" cy="7.5" r="1.3"/>
+                            <circle cx="12" cy="12" r="1.3"/>
+                            <circle cx="7.5" cy="16.5" r="1.3"/><circle cx="16.5" cy="16.5" r="1.3"/>
+                        </g>
+                    </svg>
+                </button>
                 <button type="button" class="btn-primary record-shelf-play" id="shelf-play" aria-describedby="shelf-play-hint">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 12 7-12 7z"/></svg>
                     <span>Play record</span>

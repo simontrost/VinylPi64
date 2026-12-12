@@ -4,7 +4,7 @@
 
 {% block page_styles %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/components/vinyl-loader.css') }}?v=20261022">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/dashboard.css') }}?v=20261211-discogs-link">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/dashboard.css') }}?v=20261212-shelf">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/spotify.css') }}?v=20261203-accounts1">
 {% endblock %}
 
@@ -17,7 +17,6 @@
     <script src="{{ url_for('static', filename='js/pages/dashboard/track_info.js') }}?v=20261211-shelf2" defer></script>
     <script src="{{ url_for('static', filename='js/pages/dashboard.js') }}?v=20261211-quiet" defer></script>
     <script src="{{ url_for('static', filename='js/pages/spotify_dashboard.js') }}?v=20261211-shelf2" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/random_record.js') }}?v=20261008b" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -32,18 +31,6 @@
                     <circle cx="12" cy="12" r="9"></circle><path d="M12 6v6l4 3"></path>
                 </svg>
             </a>
-            <button id="random-record-button" class="random-record-trigger" type="button"
-                    aria-label="Suggest a record" aria-haspopup="dialog" aria-controls="random-record-dialog"
-                    title="Checking playback source…" disabled>
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                    <rect x="3" y="3" width="18" height="18" rx="4"></rect>
-                    <g fill="currentColor" stroke="none">
-                        <circle cx="7.5" cy="7.5" r="1.3"></circle><circle cx="16.5" cy="7.5" r="1.3"></circle>
-                        <circle cx="12" cy="12" r="1.3"></circle>
-                        <circle cx="7.5" cy="16.5" r="1.3"></circle><circle cx="16.5" cy="16.5" r="1.3"></circle>
-                    </g>
-                </svg>
-            </button>
             <a href="/collection.html" id="record-shelf-link" class="record-shelf-link" aria-label="Record Shelf" title="Record Shelf">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                     <rect x="3" y="3" width="18" height="18" rx="1.5"/>
@@ -203,45 +190,6 @@
         </section>
     </section>
 </main>
-
-<dialog id="random-record-dialog" class="random-record-dialog" aria-labelledby="random-record-heading">
-    <div class="random-record-header">
-        <div>
-            <h2 id="random-record-heading">What should I play?</h2>
-        </div>
-        <button id="random-record-close" class="random-record-close" type="button" aria-label="Close record suggestion" autofocus>
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                <path d="m6 6 12 12M18 6 6 18"></path>
-            </svg>
-        </button>
-    </div>
-    <div class="random-record-folder">
-        <label for="random-record-folder-select">Discogs folder</label>
-        <div class="random-record-folder-select-wrap">
-            <select id="random-record-folder-select" aria-label="Choose Discogs collection folder">
-                <option value="0">All records</option>
-            </select>
-        </div>
-    </div>
-    <div id="random-record-result" class="random-record-result hidden">
-        <div class="random-record-art">
-            <div id="random-record-placeholder" class="random-record-placeholder">
-                <svg viewBox="0 0 100 100" width="110" height="110" fill="none" stroke="currentColor" aria-hidden="true">
-                    <circle cx="50" cy="50" r="44" stroke-width="2"></circle>
-                    <circle cx="50" cy="50" r="34"></circle><circle cx="50" cy="50" r="27"></circle>
-                    <circle cx="50" cy="50" r="13" stroke-width="2"></circle><circle cx="50" cy="50" r="3" fill="currentColor"></circle>
-                </svg>
-                <span id="random-record-cover-status">Loading cover…</span>
-            </div>
-            <img id="random-record-cover" class="hidden" alt="">
-        </div>
-        <h3 id="random-record-title"></h3>
-        <p id="random-record-artist"></p>
-    </div>
-    <p id="random-record-message" class="random-record-message" role="status" aria-live="polite"></p>
-    <a id="random-record-settings" class="random-record-settings hidden" href="/settings.html#section-discogs">Open Discogs settings</a>
-    <button id="random-record-reroll" class="btn-primary random-record-reroll" type="button">Reroll</button>
-</dialog>
 
 <div id="info-backdrop" class="info-backdrop hidden"></div>
 

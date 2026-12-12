@@ -37,7 +37,7 @@ html, body { background: var(--bg); }
 }
 .card::before, .stats-card::before, .stats-minutes-card::before,
 .control-section::before, .lyrics-card::before { display: none; }
-.profile-dialog, .random-record-dialog, .library-delete-dialog, .library-edit-dialog {
+.profile-dialog, .library-delete-dialog, .library-edit-dialog {
     background: var(--surface-2);
     border-color: var(--border-strong);
 }
@@ -184,10 +184,8 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 /* Range inputs use the track and thumb defined in their page stylesheet. */
 .display-range-row input[type="range"] { background: transparent; }
 .display-preview-panel { background: var(--surface-2); }
-.random-record-dialog, .discogs-side-flip,
+.discogs-side-flip,
 .lyrics-toggle { background: var(--surface-2); }
-.random-record-trigger { background: var(--surface-2); color: var(--pink); }
-.random-record-trigger:hover:not(:disabled) { background: var(--surface-3); }
 .recent-source--vinyl { color: var(--muted); border-color: var(--border); }
 .recent-source--spotify { color: var(--muted); border-color: var(--border); }
 
@@ -200,7 +198,6 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .header-logo-link,
 .dashboard-recent-link,
 .record-shelf-link,
-.random-record-trigger,
 .stats-library-link {
     display: inline-flex;
     align-items: center;
@@ -224,16 +221,12 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
     color: var(--purple);
 }
 
-.dashboard-header-actions .header-logo-link {
-    color: var(--text);
-}
-
 .dashboard-recent-link,
 #stats-recent-link {
     color: var(--yellow);
 }
 
-.random-record-trigger,
+.dashboard-header-actions .header-logo-link,
 #stats-library-link {
     color: var(--pink);
 }
@@ -241,7 +234,6 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .header-logo-link svg,
 .dashboard-recent-link svg,
 .record-shelf-link svg,
-.random-record-trigger svg,
 .stats-library-link svg {
     width: 22px;
     height: 22px;
@@ -255,16 +247,9 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .header-logo-link:hover,
 .dashboard-recent-link:hover,
 .record-shelf-link:hover,
-.stats-library-link:hover,
-.random-record-trigger:hover:not(:disabled) {
+.stats-library-link:hover {
     background: var(--surface-3);
     border-color: currentColor;
-}
-
-.random-record-trigger:disabled {
-    color: var(--muted-2);
-    background: var(--surface);
-    border-color: var(--border);
 }
 
 .dashboard-header-actions,

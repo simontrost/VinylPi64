@@ -1,3 +1,13 @@
+## [0.6.1] - 2026-12-11
+
+### Features
+
+- Album tracklist in spotify
+
+### Bug Fixes
+
+- Uniform look for lyrics
+- UI inconsistencies
 ## [0.6.0] - 2026-12-11
 
 ### Features

@@ -278,74 +278,12 @@
 .lyrics-toggle svg { transition: transform .18s ease; }
 .lyrics-inline.expanded .lyrics-toggle svg { transform: rotate(180deg); }
 
-/* Random record picker */
+/* Dashboard header actions */
 .dashboard-heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .dashboard-header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-width: 0; }
-.random-record-trigger, .random-record-close {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 auto;
-    width: 44px;
-    min-height: 44px;
-    padding: 0;
-}
-.random-record-trigger {
-    color: #f49bcc;
-    border-color: rgba(239,45,143,.25);
-    background: rgba(239,45,143,.08);
-}
-.random-record-trigger:hover:not(:disabled) { background: rgba(239,45,143,.17); border-color: var(--pink); }
-.random-record-trigger:disabled { color: var(--muted-2); background: var(--surface-2); border-color: var(--border); }
-body.random-record-open { overflow: hidden; }
-.random-record-dialog {
-    width: min(420px, calc(100% - 32px));
-    max-height: calc(100vh - 32px);
-    max-height: calc(100dvh - 32px);
-    margin: auto;
-    padding: 24px;
-    overflow: auto;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-lg);
-    background: linear-gradient(150deg, rgba(124,58,237,.10), transparent 55%), var(--surface);
-    color: var(--text);
-    box-shadow: 0 24px 80px rgba(0,0,0,.6);
-}
-.random-record-dialog::backdrop { background: rgba(4,4,9,.76); backdrop-filter: blur(5px); }
-.random-record-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
-.random-record-header h2 { margin: 2px 0 0; font-size: 22px; line-height: 1.2; letter-spacing: -.025em; }
-.random-record-folder { margin: 0 0 20px; }
-.random-record-folder label { display: block; margin: 0 0 7px; color: #f49bcc; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .12em; }
-.random-record-folder-select-wrap { position: relative; }
-.random-record-folder-select-wrap::after { content: ""; position: absolute; right: 17px; top: calc(50% - 4px); width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); pointer-events: none; }
-.random-record-folder select { display: block; width: 100%; min-height: 44px; appearance: none; padding: 10px 42px 10px 14px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-2); color: var(--text); font: inherit; cursor: pointer; }
-.random-record-folder select:focus-visible { outline: 2px solid #f49bcc; outline-offset: 2px; }
-.random-record-folder select option { background: #24212e; color: #fff; }
-.random-record-close { width: 36px; min-height: 36px; border-radius: 10px; background: rgba(255,255,255,.035); }
-.random-record-result { text-align: center; }
-.random-record-art {
-    position: relative;
-    width: min(280px, 100%);
-    aspect-ratio: 1;
-    margin: 0 auto 18px;
-    overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    background: var(--surface-4);
-    box-shadow: 0 12px 28px rgba(0,0,0,.25);
-}
-.random-record-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.random-record-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; height: 100%; color: var(--muted-2); font-size: 12px; }
-.random-record-result h3 { margin: 0; font-size: 23px; line-height: 1.2; letter-spacing: -.02em; overflow-wrap: anywhere; }
-.random-record-result p { margin: 7px 0 0; color: var(--muted); font-size: 15px; overflow-wrap: anywhere; }
-.random-record-message { margin: 18px 0; color: var(--muted); text-align: center; font-size: 13px; line-height: 1.5; }
-.random-record-settings { display: block; margin: 0 0 18px; text-align: center; color: #f49bcc; }
-.random-record-reroll { width: 100%; min-height: 46px; }
 @media (max-width: 560px) {
     .main-header { gap: 12px; }
     .dashboard-heading { gap: 8px; }
-    .random-record-dialog { padding: 20px; border-radius: 20px; }
-    .random-record-header h2 { font-size: 20px; }
 }
 
 /* The same turntable loader is used while the Genius request is pending. */
