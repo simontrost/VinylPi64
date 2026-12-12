@@ -2,7 +2,7 @@ name: CI and ARM64 release
 
 on:
   push:
-    branches: [master]
+    branches: [master, 'feature/**', 'fix/**', 'refactor/**']
   pull_request:
     branches: [master]
   workflow_dispatch:
@@ -72,16 +72,16 @@ jobs:
   pi_arm64:
     name: Build Raspberry Pi Linux ARM64
     needs: [test, msrv]
-    # Publish only tested builds from master, never pull requests.
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/master' ||
+       startsWith(github.ref, 'refs/heads/feature/') ||
+       startsWith(github.ref, 'refs/heads/fix/') ||
+       startsWith(github.ref, 'refs/heads/refactor/'))
     runs-on: ubuntu-22.04-arm
     timeout-minutes: 50
-    permissions:
-      contents: write  # Required to publish versioned GitHub releases.
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-unknown-linux-gnu
@@ -108,7 +108,24 @@ jobs:
           name: vinylpi64-aarch64-${{ github.sha }}
           path: vinylpi64-aarch64.tar.gz
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
+          overwrite: true
+
+  publish:
+    name: Publish tested master build
+    needs: pi_arm64
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: vinylpi64-aarch64-${{ github.sha }}
       - name: Install git-cliff
         uses: taiki-e/install-action@v2.90.17
         with:
@@ -173,3 +190,4 @@ jobs:
                 ;;
             esac
           done <<< "$assets"
+
