@@ -50,12 +50,18 @@ pub struct Audio {
     pub extra: BTreeMap<String, serde_json::Value>,
 }
 
+fn default_live_cover_limit() -> usize {
+    10
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Image {
     pub canvas_size: f64,
     pub show_cover: bool,
     #[serde(default)]
     pub live_covers: bool,
+    #[serde(default = "default_live_cover_limit")]
+    pub live_cover_daily_limit: usize,
     pub show_artist: bool,
     pub show_title: bool,
     pub show_album: bool,

@@ -4,13 +4,13 @@
 {% block navigation %}{% endblock %}
 
 {% block page_styles %}
-    {% if live_covers %}<link rel="stylesheet" href="/static/css/pages/live_covers.css?v=2">{% endif %}
+    {% if live_covers %}<link rel="stylesheet" href="/static/css/pages/live_covers.css?v=3">{% endif %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/collection.css') }}?v=5">
 {% endblock %}
 {% block page_scripts %}
     <script src="{{ url_for('static', filename='js/pages/random_record.js') }}?v=20261212-shelf" defer></script>
     <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=6" defer></script>
-    {% if live_covers %}<script src="/static/js/pages/live_covers.js?v=3" defer></script>{% endif %}
+    {% if live_covers %}<script src="/static/js/pages/live_covers.js?v=4" defer></script>{% endif %}
 {% endblock %}
 
 {% block content %}
@@ -94,7 +94,13 @@
 </main>
 {% if live_covers %}
 <dialog id="living-cover" aria-labelledby="live-heading">
-    <form method="dialog"><button aria-label="Close" autofocus>×</button></form>
+    <form method="dialog">
+        <button aria-label="Close" autofocus>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true">
+                <path d="M6 6L18 18M18 6L6 18"/>
+            </svg>
+        </button>
+    </form>
     <h2 id="live-heading">Living cover</h2>
     <div id="live-sources" role="group" aria-label="Select artwork to send to OpenAI" hidden>
         <button type="button" data-source="shazam" aria-pressed="false" disabled>
@@ -108,9 +114,10 @@
     <strong id="live-album"></strong>
     <span id="live-artist"></span>
     <p id="live-message" role="status"></p>
+    <small id="live-usage" hidden></small>
     <div id="live-confirm" hidden>
         <p>Send this cover to OpenAI to create a looping GIF with up to 16 frames. API charges apply, even if you close this window.</p>
-        <small>GPT-Image-2.6 Flare · Medium · Up to 3 attempts per 24 hours</small>
+        <small>GPT-Image-2.6 Flare · Medium</small>
         <label><input id="live-consent" type="checkbox"> I agree to the API charge.</label>
         <button type="button" class="btn-primary" id="live-generate" disabled>Generate cover</button>
     </div>

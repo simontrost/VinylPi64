@@ -76,7 +76,11 @@ pub(super) async fn status(State(app): State<Arc<App>>, Path(id): Path<i64>) -> 
         .filter(|(p, _)| p == &dir)
         .map(|(_, e)| e);
     let config = app.config.get();
+    let now = chrono::Utc::now().timestamp();
+    let used = app.db.with(|c| Ok(recent_attempts(c, now)?.len()))?;
     ok(json!({
+        "daily_limit": config.image.live_cover_daily_limit,
+        "used": used,
         "ready": version.is_some(),
         "version": version,
         "preferred": config.discogs.cover_source,
@@ -96,22 +100,27 @@ pub(super) async fn preview(State(app): State<Arc<App>>, Path(id): Path<i64>) ->
     binary(bytes, "image/gif")
 }
 
+fn recent_attempts(connection: &rusqlite::Connection, now: i64) -> Result<Vec<i64>> {
+    let raw: Option<String> = connection
+        .query_row(
+            "SELECT value FROM meta WHERE key='living_cover_attempts_v1'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let mut times: Vec<i64> = serde_json::from_str(raw.as_deref().unwrap_or("[]"))?;
+    times.retain(|t| *t > now - 86400);
+    Ok(times)
+}
+
 // Reserve before sending. Errors and timeouts may still incur charges.
-fn reserve(db: &Db, now: i64) -> Result<()> {
+fn reserve(db: &Db, now: i64, limit: usize) -> Result<()> {
     db.with(|c| {
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let raw: Option<String> = tx
-            .query_row(
-                "SELECT value FROM meta WHERE key='living_cover_attempts_v1'",
-                [],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let mut times: Vec<i64> = serde_json::from_str(raw.as_deref().unwrap_or("[]"))?;
-        times.retain(|t| *t > now - 86400);
+        let mut times = recent_attempts(&tx, now)?;
         ensure!(
-            times.len() < 3,
-            "Limit reached. Only 3 attempts per 24 hours are allowed."
+            times.len() < limit,
+            "Living cover limit reached ({limit} per 24 hours)."
         );
         ensure!(
             times.iter().all(|t| *t <= now - 60),
@@ -323,7 +332,6 @@ async fn generate(app: &App, dir: PathBuf, png: Vec<u8>) -> Result<()> {
     let request = edit_request(&client, &key, png).context("Cannot prepare the image request.")?;
     ensure!(!dir.exists(), "Cover already stored.");
     std::fs::create_dir_all(app.data.join("living_covers"))?;
-    reserve(&app.db, chrono::Utc::now().timestamp())?;
     let response = client.execute(request).await.map_err(|_| {
         anyhow::anyhow!("OpenAI request interrupted. Check API usage before retrying.")
     })?;
@@ -382,6 +390,13 @@ pub(super) async fn start(
         .iter()
         .position(|r| r.id == id && r.dir == dir && r.token == body.preview_token)
         .context("Preview expired. Reopen this album.")?;
+    // Check the latest saved limit for every confirmed request. A rejection
+    // must not consume the preview or become a stale background job error.
+    reserve(
+        &app.db,
+        chrono::Utc::now().timestamp(),
+        app.config.get().image.live_cover_daily_limit,
+    )?;
     let png = job.references.remove(index).context("Missing preview")?.png;
     job.references.retain(|r| r.dir != dir);
     job.running = Some(dir.clone());
@@ -511,18 +526,45 @@ mod tests {
     }
 
     #[test]
+    fn changing_limit_preserves_usage_and_zero_pauses_generation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = Db::open(&tmp.path().join("db")).unwrap();
+        let config =
+            crate::config::Config::from_value(json!({"image":{"live_covers":true}})).unwrap();
+        assert_eq!(config.image.live_cover_daily_limit, 10);
+        assert!(reserve(&db, 0, 0).is_err());
+        for i in 0..3 {
+            reserve(&db, i * 60, 3).unwrap();
+        }
+        assert!(reserve(&db, 180, 3).is_err());
+        for i in 3..10 {
+            reserve(&db, i * 60, 10).unwrap();
+        }
+        assert!(reserve(&db, 600, 10).is_err());
+        assert!(reserve(&db, 600, 2).is_err());
+        assert_eq!(db.with(|c| recent_attempts(c, 600)).unwrap().len(), 10);
+        reserve(&db, 86400, 10).unwrap();
+        for bad in [json!(-1), json!(101), json!(1.5)] {
+            assert!(
+                crate::config::Config::from_value(json!({"image":{"live_cover_daily_limit":bad}}))
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
     fn reservations_survive_restart_and_expire_individually() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("db");
         let db = Db::open(&path).unwrap();
-        reserve(&db, 100).unwrap();
-        assert!(reserve(&db, 159).is_err());
-        reserve(&db, 160).unwrap();
-        reserve(&db, 220).unwrap();
+        reserve(&db, 100, 3).unwrap();
+        assert!(reserve(&db, 159, 3).is_err());
+        reserve(&db, 160, 3).unwrap();
+        reserve(&db, 220, 3).unwrap();
         drop(db);
         let db = Db::open(&path).unwrap();
-        assert!(reserve(&db, 86499).is_err());
-        reserve(&db, 86500).unwrap();
+        assert!(reserve(&db, 86499, 3).is_err());
+        reserve(&db, 86500, 3).unwrap();
     }
 
     #[test]

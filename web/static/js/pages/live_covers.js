@@ -18,7 +18,7 @@
         resetConsent();
         session.token = button.dataset.token;
         buttons.forEach(b => b.setAttribute("aria-pressed", String(b === button)));
-        get("confirm").hidden = false;
+        get("confirm").hidden = session.blocked;
     }
     buttons.forEach(button => button.addEventListener("click", () => select(button)));
 
@@ -86,13 +86,19 @@
                     : "Another album is being animated. Please wait.";
                 current.timer = setTimeout(() => readStatus(current), 3000);
             } else {
-                message.textContent = data.error || "Choose the artwork to animate.";
+                current.blocked = data.used >= data.daily_limit;
+                get("usage").textContent = "Last 24 hours · " + data.used
+                    + (data.used === 1 ? " attempt" : " attempts") + " · Limit " + data.daily_limit;
+                get("usage").hidden = false;
+                const restriction = data.daily_limit === 0 ? "Generation paused in Settings → Display."
+                    : current.blocked ? "Daily limit reached. You can change it in Settings → Display." : "";
+                message.textContent = [data.error, restriction].filter(Boolean).join(" ") || "Choose the artwork to animate.";
                 get("sources").hidden = false;
                 await Promise.all(buttons.map(b => loadSource(current, b)));
                 if (session !== current || current.token) return;
                 const preferred = buttons.find(b => !b.disabled && b.dataset.source === data.preferred);
                 if (preferred) select(preferred);
-                else if (buttons.every(b => b.disabled)) message.textContent = data.error || "No artwork available.";
+                else if (!current.blocked && buttons.every(b => b.disabled)) message.textContent = data.error || "No artwork available.";
             }
         } catch (error) {
             if (session === current) message.textContent = error.message || "Could not load cover status.";
@@ -109,7 +115,7 @@
 
     function resetForm() {
         resetConsent();
-        for (const name of ["image", "actions", "warning", "sources", "confirm"]) get(name).hidden = true;
+        for (const name of ["image", "actions", "warning", "sources", "confirm", "usage"]) get(name).hidden = true;
         get("remove").disabled = get("cancel").disabled = false;
         buttons.forEach(button => {
             button.disabled = true;

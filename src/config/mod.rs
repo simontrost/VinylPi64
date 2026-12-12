@@ -56,6 +56,10 @@ impl Config {
             );
             Ok(())
         }
+        ensure!(
+            self.image.live_cover_daily_limit <= 100,
+            "Living cover daily limit must be between 0 and 100"
+        );
         range("audio.sample_seconds", self.audio.sample_seconds, 1., 30.)?;
         let progressive = &self.audio.progressive;
         range(

@@ -308,7 +308,7 @@ Add `OPENAI_API_KEY=your_project_key` to the private `vinylpi.env` and restart t
 
 The data directory contains `living_covers/<album hash>/original.gif` and `pixoo.gif`. Album artist and normalized title identify a shared animation across compatible editions. Back up this directory with your database. The Pixoo master has up to 16 frames. Scrolling text can require multiple loops in one device upload.
 
-One job can run at a time. A saved album cannot be generated twice. Each database allows three paid attempts per rolling 24 hours with at least 60 seconds between them. The reservation is stored before sending, including failed or timed-out calls. No automatic retries. These are request limits, not a monetary cap. Different test deployments with separate data directories have separate limits.
+One job can run at a time. A saved album cannot be generated twice. In **Settings → Display → Daily generation limit**, choose 0–100 attempts per rolling 24 hours per database (default 10). Set 0 to pause generation while keeping local playback. Changes apply on save and preserve previous attempts. Allow at least 60 seconds between attempts. The reservation is stored before sending, including failed or timed-out calls. No automatic retries. These are request limits, not a monetary cap. Different test deployments with separate data directories have separate limits.
 
 ## Optional: API token
 

@@ -322,6 +322,11 @@
                                         </div>
                                     </div>
                                     <p class="muted">Live uses animations saved in the Record Shelf. Other covers stay static. Playback never generates images.</p>
+                                    <div class="form-row">
+                                        <label for="liveCoverDailyLimit">Daily generation limit</label>
+                                        <input id="liveCoverDailyLimit" type="number" min="0" max="100" step="1" required aria-describedby="liveCoverLimitHelp">
+                                    </div>
+                                    <p class="muted" id="liveCoverLimitHelp">OpenAI attempts per rolling 24 hours, including failed requests. Set to 0 to pause generation. Saved GIFs still play in Live mode.</p>
                                     {% endif %}
                                     <div class="display-element-grid">
                                         <label class="display-element-toggle"><input type="checkbox" id="imageShowCover"><span>Cover</span></label>

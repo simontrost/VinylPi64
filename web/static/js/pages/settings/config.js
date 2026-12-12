@@ -107,6 +107,8 @@ async function hydrateConfig() {
     const coverMode = image.live_covers === true ? "live" : "static";
     const coverRadio = document.querySelector(`input[name="imageLiveCovers"][value="${coverMode}"]`);
     if (coverRadio) coverRadio.checked = true;
+    const dailyLimit = document.getElementById("liveCoverDailyLimit");
+    if (dailyLimit) dailyLimit.value = image.live_cover_daily_limit ?? 10;
     document.getElementById("imageShowCover").checked = image.show_cover !== false;
     document.getElementById("imageShowArtist").checked = image.show_artist !== false;
     document.getElementById("imageShowTitle").checked = image.show_title !== false;
@@ -357,6 +359,8 @@ function collectSettingsConfig(source) {
     image.canvas_size = 64;
     const coverMode = document.querySelector('input[name="imageLiveCovers"]:checked');
     if (coverMode) image.live_covers = coverMode.value === "live";
+    const dailyLimit = document.getElementById("liveCoverDailyLimit");
+    if (dailyLimit) image.live_cover_daily_limit = dailyLimit.valueAsNumber;
     image.show_cover = fittedDisplay.showCover;
     image.show_artist = fittedDisplay.showArtist;
     image.show_title = fittedDisplay.showTitle;
