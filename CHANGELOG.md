@@ -1,3 +1,25 @@
+## [unreleased]
+
+### Features
+
+- Create live gifs of album covers using openai api
+- Delete generated gifs
+- Configurable api call
+
+### Bug Fixes
+
+- Change cover image source
+- Settings static/live visuals
+- Remove lyrics header
+- Image cover preview errors from decoding
+- Lyrics header for static removed
+- Limits configurable
+- Remove presets, 46px artwork option
+## [0.6.4] - 2026-12-12
+
+### Features
+
+- Add GitHub-style listening activity heatmap to statistics
 ## [0.6.3] - 2026-12-12
 
 ### Features
