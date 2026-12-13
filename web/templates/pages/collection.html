@@ -4,13 +4,13 @@
 {% block navigation %}{% endblock %}
 
 {% block page_styles %}
-    {% if live_covers %}<link rel="stylesheet" href="/static/css/pages/live_covers.css?v=3">{% endif %}
+    {% if live_covers %}<link rel="stylesheet" href="/static/css/pages/live_covers.css?v=4">{% endif %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/collection.css') }}?v=5">
 {% endblock %}
 {% block page_scripts %}
     <script src="{{ url_for('static', filename='js/pages/random_record.js') }}?v=20261212-shelf" defer></script>
     <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=6" defer></script>
-    {% if live_covers %}<script src="/static/js/pages/live_covers.js?v=4" defer></script>{% endif %}
+    {% if live_covers %}<script src="/static/js/pages/live_covers.js?v=5" defer></script>{% endif %}
 {% endblock %}
 
 {% block content %}
@@ -102,27 +102,66 @@
         </button>
     </form>
     <h2 id="live-heading">Living cover</h2>
-    <div id="live-sources" role="group" aria-label="Select artwork to send to OpenAI" hidden>
-        <button type="button" data-source="shazam" aria-pressed="false" disabled>
-            <img alt="Shazam artwork" hidden><span>Shazam</span><small>Loading…</small>
-        </button>
-        <button type="button" data-source="discogs" aria-pressed="false" disabled>
-            <img alt="Discogs artwork" hidden><span>Discogs</span><small>Loading…</small>
-        </button>
-    </div>
     <img hidden id="live-image" width="160" height="160" alt="Album artwork">
     <strong id="live-album"></strong>
     <span id="live-artist"></span>
     <p id="live-message" role="status"></p>
-    <small id="live-usage" hidden></small>
-    <div id="live-confirm" hidden>
-        <p>Send this cover to OpenAI to create a looping GIF with up to 16 frames. API charges apply, even if you close this window.</p>
-        <small>GPT-Image-2.6 Flare · Medium</small>
-        <label><input id="live-consent" type="checkbox"> I agree to the API charge.</label>
-        <button type="button" class="btn-primary" id="live-generate" disabled>Generate cover</button>
+    <div id="live-editor" hidden>
+        <div class="live-tabs" role="group" aria-label="Cover method">
+            <button type="button" id="live-ai" aria-pressed="true">Generate</button>
+            <button type="button" id="live-local" aria-pressed="false">Upload GIF</button>
+        </div>
+        <div id="live-paid">
+            <div id="live-sources" role="group" aria-label="Select artwork to send to OpenAI" hidden>
+                <button type="button" data-source="shazam" aria-pressed="false" disabled>
+                    <img alt="Shazam artwork" hidden><span>Shazam</span><small>Loading…</small>
+                </button>
+                <button type="button" data-source="discogs" aria-pressed="false" disabled>
+                    <img alt="Discogs artwork" hidden><span>Discogs</span><small>Loading…</small>
+                </button>
+            </div>
+            <div class="live-fields">
+                <label>Model<select id="live-model">
+                    <option value="gpt-image-2.6-flare">2.6 Flare</option>
+                    <option value="gpt-image-2.6-sunburst">2.6 Sunburst</option>
+                </select></label>
+                <label>Quality<select id="live-quality">
+                    <option value="low">Low</option>
+                    <option value="medium" selected>Medium</option>
+                    <option value="high">High</option>
+                </select></label>
+            </div>
+            <div class="live-direction">
+                <label for="live-prompt">Motion direction <span>Optional</span></label>
+                <textarea id="live-prompt" rows="3" maxlength="600" placeholder="What should move? What should stay still?"></textarea>
+                <div class="live-examples" aria-label="Motion examples">
+                    <button type="button" data-motion="waves">Waves</button>
+                    <button type="button" data-motion="prism">Prism</button>
+                    <button type="button" data-motion="bolts">Lightning</button>
+                    <button type="button" data-motion="clear">Clear</button>
+                </div>
+            </div>
+            <small id="live-usage"></small>
+            <div id="live-confirm" hidden>
+                <small>OpenAI receives the selected cover and instructions. Cost varies by model and quality. Closing this window won’t cancel the request.</small>
+                <label><input id="live-consent" type="checkbox"> I agree to the API charge.</label>
+                <button type="button" class="btn-primary" id="live-generate" disabled>Generate cover</button>
+            </div>
+        </div>
+        <div id="live-upload" hidden>
+            <p>Choose an animated GIF for this album. Processing stays on your Pi and uses no API credits.</p>
+            <input id="live-file" type="file" accept=".gif,image/gif" aria-label="Choose animated GIF">
+            <small>Up to 8 MiB · 160 frames · 2048 px per side<br>Center crop · Up to 16 frames at 150 ms each</small>
+            <label id="live-crop-row" hidden><input type="checkbox" id="live-crop"> Extract top 46 × 46 artwork from a 64 × 64 Pixoo layout</label>
+            <p id="live-progress" role="status"></p>
+            <img id="live-proof" width="160" height="160" alt="Converted 64 × 64 GIF" hidden>
+            <button id="live-save" class="btn-primary" type="button" hidden>Save GIF</button>
+        </div>
+        <button id="live-back" type="button" hidden>Keep current GIF</button>
     </div>
     <div id="live-actions" hidden>
         <a id="live-download" download="living-cover.gif">Download 64 × 64 GIF</a>
+        <button type="button" id="live-replace">Replace</button>
         <button type="button" id="live-delete">Delete</button>
     </div>
     <div id="live-warning" hidden>

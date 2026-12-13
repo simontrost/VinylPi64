@@ -49,7 +49,11 @@ pub(super) async fn security(request: Request, next: Next) -> Response {
             .get(header::CONTENT_TYPE)
             .and_then(|h| h.to_str().ok())
             .unwrap_or("");
-        let allowed = content.is_empty()
+        let gif = request.uri().path().starts_with("/api/live-covers/")
+            && request.uri().path().ends_with("/upload")
+            && content == "image/gif";
+        let allowed = gif
+            || content.is_empty()
             || content.starts_with("application/json")
             || upload && content.starts_with("multipart/form-data");
         if !allowed {

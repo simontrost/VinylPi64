@@ -141,6 +141,8 @@ pub fn router(app: Arc<App>) -> Router {
             get(live::status).post(live::start).delete(live::delete),
         )
         .route("/api/live-covers/{id}/source/{source}", get(live::source))
+        .route("/api/live-covers/{id}/upload", post(live::upload))
+        .route("/api/live-covers/{id}/save", post(live::save_upload))
         .route("/api/live-covers/{id}/preview", get(live::preview))
         .route("/api/logs", get(logs::logs))
         .route("/api/logs/summary", get(logs::logs_summary))

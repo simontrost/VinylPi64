@@ -75,3 +75,44 @@
 #live-actions { display: flex; justify-content: center; align-items: center; gap: 14px; flex-wrap: wrap; }
 #live-warning button, #live-delete { padding: 8px 14px; font-size: 14px; }
 #live-delete, #live-remove { color: #ff91ac; border: 1px solid #ff91ac66; background: #e8487414; }
+#living-cover { width: min(440px, 94vw); box-sizing: border-box; padding: 18px; }
+#living-cover h2 { margin-bottom: 10px; }
+#live-editor { margin-top: 12px; }
+.live-tabs, .live-fields { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+.live-tabs { background: #0003; padding: 4px; border: 1px solid var(--border-strong); border-radius: 12px; margin-bottom: 12px; }
+.live-tabs button { font-size: 14px; padding: 7px; background: transparent; border-color: transparent; min-height: 34px; }
+.live-tabs button[aria-pressed="true"] { background: #ffffff19; border-color: var(--border-strong); }
+#live-sources { max-width: 290px; margin: 0 auto 10px; }
+#live-sources button { gap: 4px; padding: 5px; }
+.live-fields label, .live-direction label { display: block; font-size: 13px; font-weight: 600; text-align: left; }
+.live-direction { margin-top: 10px; }
+.live-direction span { color: var(--muted); font-size: 12px; font-weight: 400; }
+#living-cover select, #live-prompt, #live-file {
+    display: block; width: 100%; box-sizing: border-box; margin-top: 5px; font: inherit;
+    font-size: 14px; padding: 9px; color: var(--text); background: #0003;
+    border: 1px solid var(--border-strong); border-radius: 9px; color-scheme: dark;
+}
+#live-prompt { font-size: 14px; line-height: 1.35; resize: vertical; }
+.live-examples { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0 12px; }
+.live-examples button { font-size: 12px; min-height: 30px; padding: 4px 8px; }
+#live-usage { color: var(--yellow); margin-bottom: 6px; }
+#live-confirm label { margin: 10px 0; }
+#live-file { margin-bottom: 10px; }
+#live-crop-row { display: flex; gap: 8px; align-items: center; margin: 12px 0; font-size: 14px; text-align: left; }
+#live-proof { display: block; image-rendering: pixelated; margin: 12px auto; border-radius: 10px; }
+#live-save { width: 100%; }
+#live-back { margin-top: 12px; }
+#live-actions { gap: 8px; }
+#live-download { width: 100%; }
+#live-replace, #live-back { font-size: 14px; padding: 8px 14px; }
+@media (max-height: 880px) {
+    #living-cover { padding: 14px 16px; max-height: 96svh; }
+    #living-cover h2 { margin-bottom: 5px; }
+    #living-cover #live-message { margin: 6px 0; }
+    #live-editor { margin-top: 8px; }
+    #live-sources { max-width: 240px; margin-bottom: 6px; }
+    .live-tabs { margin-bottom: 8px; }
+    .live-direction { margin-top: 6px; }
+    .live-examples { margin-bottom: 7px; }
+    #live-confirm label { margin: 7px 0; }
+}
