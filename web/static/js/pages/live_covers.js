@@ -70,22 +70,6 @@
         }
     }
 
-    const motions = {
-        waves: "Keep the silver sphere and lettering still. Send a rolling wave through the entire striped field from left to right. Bend the lines around the sphere and let a broad wake ripple behind it. Move the crests by 4–6 pixels at 64px, completing one continuous cycle.",
-        prism: "Hold the glass prism and black background still. A bright pulse travels along the white beam into the prism, refracts and runs outward along all the rainbow bands. Keep the beam paths fixed. The pulse fades at the right edge as the next enters from the left.",
-        bolts: "Keep the chair, logo and lettering still. Trace distinct blue-white lightning forks from top to bottom in sequence, with a short local afterglow. Avoid full-frame flashes.",
-        clear: "",
-    };
-    for (const button of dialog.querySelectorAll("[data-motion]")) {
-        button.addEventListener("click", () => {
-            const field = get("prompt");
-            const next = motions[button.dataset.motion];
-            if (next && field.value.trim() && !Object.values(motions).includes(field.value)
-                && !window.confirm("Replace your motion instructions with this example?")) return;
-            field.value = next;
-            resetConsent();
-        });
-    }
     for (const name of ["model", "quality", "prompt"]) get(name).addEventListener("input", resetConsent);
 
     function switchMode(local) {
@@ -121,8 +105,8 @@
         current.blocked = data.used >= data.daily_limit;
         get("usage").textContent = "Last 24 hours · " + data.used
             + (data.used === 1 ? " attempt" : " attempts") + " · Limit " + data.daily_limit;
-        const restriction = data.daily_limit === 0 ? "Generation paused in Settings → Display."
-            : current.blocked ? "Daily limit reached. You can change it in Settings → Display." : "";
+        const restriction = data.daily_limit === 0 ? "Generation paused in Settings → OpenAI."
+            : current.blocked ? "Daily limit reached. You can change it in Settings → OpenAI." : "";
         current.notice = [data.error, restriction].filter(Boolean).join(" ") || "Choose the artwork to animate.";
         generate.textContent = current.version ? "Generate & replace" : "Generate cover";
         get("save").textContent = current.version ? "Replace saved GIF" : "Save GIF";
@@ -149,15 +133,11 @@
             return;
         }
         get("progress").textContent = "Preparing Pixoo preview…";
-        get("file").disabled = get("crop").disabled = true;
+        get("file").disabled = true;
         try {
-            const header = new DataView(await file.slice(0, 10).arrayBuffer());
-            if (session !== current || current.attempt !== attempt) return;
-            const layout = header.byteLength === 10 && header.getUint16(6, true) === 64 && header.getUint16(8, true) === 64;
-            get("crop-row").hidden = !layout;
             const response = await fetch(current.url + "/upload", {
                 method: "POST", body: file, signal: current.controller.signal,
-                headers: { "Content-Type": "image/gif", "X-Pixoo-Crop": layout && get("crop").checked ? "46" : "none" },
+                headers: { "Content-Type": "image/gif" },
             });
             if (!response.ok) throw new Error((await response.json()).error);
             const blob = await response.blob();
@@ -173,15 +153,10 @@
         } catch (error) {
             if (session === current && current.attempt === attempt) get("progress").textContent = error.message;
         } finally {
-            if (session === current && current.attempt === attempt) get("file").disabled = get("crop").disabled = false;
+            if (session === current && current.attempt === attempt) get("file").disabled = false;
         }
     }
-    get("file").addEventListener("change", () => {
-        get("crop").checked = false;
-        get("crop-row").hidden = true;
-        previewFile();
-    });
-    get("crop").addEventListener("change", previewFile);
+    get("file").addEventListener("change", previewFile);
     get("save").addEventListener("click", async () => {
         const current = session;
         if (!current?.upload || !confirmReplace(current)) return;
@@ -234,9 +209,9 @@
 
     function resetForm() {
         resetConsent();
-        for (const name of ["image", "actions", "warning", "sources", "confirm", "editor", "proof", "save", "crop-row"]) get(name).hidden = true;
+        for (const name of ["image", "actions", "warning", "sources", "confirm", "editor", "proof", "save"]) get(name).hidden = true;
         get("file").value = get("prompt").value = get("progress").textContent = "";
-        get("crop").checked = get("file").disabled = get("crop").disabled = false;
+        get("file").disabled = false;
         get("model").selectedIndex = 0;
         get("quality").value = "medium";
         get("remove").disabled = get("cancel").disabled = false;

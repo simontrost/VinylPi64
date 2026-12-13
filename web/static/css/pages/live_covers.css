@@ -85,7 +85,7 @@
 #live-sources { max-width: 290px; margin: 0 auto 10px; }
 #live-sources button { gap: 4px; padding: 5px; }
 .live-fields label, .live-direction label { display: block; font-size: 13px; font-weight: 600; text-align: left; }
-.live-direction { margin-top: 10px; }
+.live-direction { margin: 10px 0 12px; }
 .live-direction span { color: var(--muted); font-size: 12px; font-weight: 400; }
 #living-cover select, #live-prompt, #live-file {
     display: block; width: 100%; box-sizing: border-box; margin-top: 5px; font: inherit;
@@ -93,12 +93,9 @@
     border: 1px solid var(--border-strong); border-radius: 9px; color-scheme: dark;
 }
 #live-prompt { font-size: 14px; line-height: 1.35; resize: vertical; }
-.live-examples { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0 12px; }
-.live-examples button { font-size: 12px; min-height: 30px; padding: 4px 8px; }
 #live-usage { color: var(--yellow); margin-bottom: 6px; }
 #live-confirm label { margin: 10px 0; }
 #live-file { margin-bottom: 10px; }
-#live-crop-row { display: flex; gap: 8px; align-items: center; margin: 12px 0; font-size: 14px; text-align: left; }
 #live-proof { display: block; image-rendering: pixelated; margin: 12px auto; border-radius: 10px; }
 #live-save { width: 100%; }
 #live-back { margin-top: 12px; }
@@ -113,6 +110,5 @@
     #live-sources { max-width: 240px; margin-bottom: 6px; }
     .live-tabs { margin-bottom: 8px; }
     .live-direction { margin-top: 6px; }
-    .live-examples { margin-bottom: 7px; }
     #live-confirm label { margin: 7px 0; }
 }

@@ -4,13 +4,13 @@
 {% block navigation %}{% endblock %}
 
 {% block page_styles %}
-    {% if live_covers %}<link rel="stylesheet" href="/static/css/pages/live_covers.css?v=4">{% endif %}
+    {% if live_covers %}<link rel="stylesheet" href="/static/css/pages/live_covers.css?v=5">{% endif %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/collection.css') }}?v=5">
 {% endblock %}
 {% block page_scripts %}
     <script src="{{ url_for('static', filename='js/pages/random_record.js') }}?v=20261212-shelf" defer></script>
     <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=6" defer></script>
-    {% if live_covers %}<script src="/static/js/pages/live_covers.js?v=5" defer></script>{% endif %}
+    {% if live_covers %}<script src="/static/js/pages/live_covers.js?v=6" defer></script>{% endif %}
 {% endblock %}
 
 {% block content %}
@@ -134,12 +134,6 @@
             <div class="live-direction">
                 <label for="live-prompt">Motion direction <span>Optional</span></label>
                 <textarea id="live-prompt" rows="3" maxlength="600" placeholder="What should move? What should stay still?"></textarea>
-                <div class="live-examples" aria-label="Motion examples">
-                    <button type="button" data-motion="waves">Waves</button>
-                    <button type="button" data-motion="prism">Prism</button>
-                    <button type="button" data-motion="bolts">Lightning</button>
-                    <button type="button" data-motion="clear">Clear</button>
-                </div>
             </div>
             <small id="live-usage"></small>
             <div id="live-confirm" hidden>
@@ -152,7 +146,6 @@
             <p>Choose an animated GIF for this album. Processing stays on your Pi and uses no API credits.</p>
             <input id="live-file" type="file" accept=".gif,image/gif" aria-label="Choose animated GIF">
             <small>Up to 8 MiB · 160 frames · 2048 px per side<br>Center crop · Up to 16 frames at 150 ms each</small>
-            <label id="live-crop-row" hidden><input type="checkbox" id="live-crop"> Extract top 46 × 46 artwork from a 64 × 64 Pixoo layout</label>
             <p id="live-progress" role="status"></p>
             <img id="live-proof" width="160" height="160" alt="Converted 64 × 64 GIF" hidden>
             <button id="live-save" class="btn-primary" type="button" hidden>Save GIF</button>

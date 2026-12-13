@@ -49,27 +49,32 @@ pub(crate) fn for_track(data: &Path, db: &Db, t: &Track) -> Option<PathBuf> {
     Some(folder(data, artist, t.album.as_deref()?))
 }
 
-fn decode(bytes: &[u8], master: bool, upload: Option<bool>) -> Result<Vec<RgbImage>> {
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum GifSource {
+    Generated,
+    Upload,
+    Cached,
+}
+
+fn decode(bytes: &[u8], source: GifSource) -> Result<Vec<RgbImage>> {
     let mut decoder = GifDecoder::new(Cursor::new(bytes)).context("Invalid GIF file.")?;
     let (w, h) = decoder.dimensions();
     ensure!(
-        w > 0 && h > 0 && w <= 2048 && h <= 2048 && (!master || (w, h) == (64, 64)),
+        w > 0
+            && h > 0
+            && w <= 2048
+            && h <= 2048
+            && (source != GifSource::Cached || (w, h) == (64, 64)),
         "Unsupported GIF dimensions"
     );
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(48 * 1024 * 1024);
     decoder.set_limits(limits)?;
-    if upload == Some(true) {
-        ensure!(
-            (w, h) == (64, 64),
-            "The Pixoo text crop requires a 64 × 64 GIF."
-        );
-    }
     let mut frames = Vec::new();
     // Bound both the number of frames and total pixels decoded on the Pi.
     for frame in decoder.into_frames() {
         let count = frames.len() + 1;
-        if upload.is_some() {
+        if source == GifSource::Upload {
             ensure!(
                 count <= 160 && count as u64 * u64::from(w) * u64::from(h) <= 64 * 1024 * 1024,
                 "GIF too large. Use up to 160 frames and 64 million pixels total."
@@ -78,12 +83,8 @@ fn decode(bytes: &[u8], master: bool, upload: Option<bool>) -> Result<Vec<RgbIma
             ensure!(count <= MAX_FRAMES, "More than 16 frames");
         }
         let img = image::DynamicImage::ImageRgba8(frame?.into_buffer());
-        frames.push(if master || (w == 64 && h == 64 && upload != Some(true)) {
+        frames.push(if (w, h) == (64, 64) {
             img.to_rgb8()
-        } else if upload == Some(true) {
-            img.crop_imm(9, 0, 46, 46)
-                .resize_exact(64, 64, FilterType::Nearest)
-                .into_rgb8()
         } else {
             img.resize_to_fill(64, 64, FilterType::Triangle).into_rgb8()
         });
@@ -100,8 +101,8 @@ fn decode(bytes: &[u8], master: bool, upload: Option<bool>) -> Result<Vec<RgbIma
     Ok(frames)
 }
 
-pub(crate) fn prepare(bytes: &[u8], crop: Option<bool>) -> Result<Vec<u8>> {
-    let frames = decode(bytes, false, crop)?;
+pub(crate) fn prepare(bytes: &[u8], source: GifSource) -> Result<Vec<u8>> {
+    let frames = decode(bytes, source)?;
     let mut output = Vec::new();
     {
         let mut encoder = gif::Encoder::new(&mut output, 64, 64, &[])?;
@@ -112,13 +113,13 @@ pub(crate) fn prepare(bytes: &[u8], crop: Option<bool>) -> Result<Vec<u8>> {
             encoder.write_frame(&frame)?;
         }
     }
-    decode(&output, true, None)?;
+    decode(&output, GifSource::Cached)?;
     Ok(output)
 }
 
 #[cfg(test)]
 pub(crate) fn save(dir: &Path, bytes: &[u8]) -> Result<()> {
-    publish(dir, bytes, &prepare(bytes, None)?, false)
+    publish(dir, bytes, &prepare(bytes, GifSource::Generated)?, false)
 }
 
 pub(crate) fn publish(dir: &Path, bytes: &[u8], output: &[u8], replace: bool) -> Result<()> {
@@ -155,7 +156,7 @@ pub(super) fn load(dir: &Path) -> Result<Vec<RgbImage>> {
         path.metadata()?.len() <= 512 * 1024,
         "Oversized cached cover"
     );
-    decode(&std::fs::read(path)?, true, None)
+    decode(&std::fs::read(path)?, GifSource::Cached)
 }
 
 #[cfg(test)]
@@ -167,7 +168,7 @@ mod tests {
             let mut encoder = gif::Encoder::new(&mut bytes, 64, 64, &[]).unwrap();
             for index in 0..n {
                 let pixels = RgbImage::from_fn(64, 64, |_, y| {
-                    if y >= 46 {
+                    if y >= 56 {
                         image::Rgb([255; 3])
                     } else {
                         image::Rgb([index as u8, 0, 0])
@@ -181,31 +182,26 @@ mod tests {
         bytes
     }
     #[test]
-    fn upload_samples_long_gifs_and_can_exclude_pixoo_text() {
+    fn upload_samples_long_gifs_and_preserves_full_frame() {
         let bytes = animation(32);
-        let full = prepare(&bytes, Some(false)).unwrap();
-        let cropped = prepare(&bytes, Some(true)).unwrap();
-        let frames = decode(&cropped, true, None).unwrap();
+        let full = prepare(&bytes, GifSource::Upload).unwrap();
+        let frames = decode(&full, GifSource::Cached).unwrap();
         assert_eq!(frames.len(), 16);
-        assert_eq!(frames[0].get_pixel(32, 60).0, [0, 0, 0]);
-        assert_eq!(
-            decode(&full, true, None).unwrap()[0].get_pixel(32, 60).0,
-            [255; 3]
-        );
-        assert!(prepare(&bytes, None).is_err());
-        assert!(prepare(&animation(161), Some(false)).is_err());
+        assert_eq!(frames[0].get_pixel(32, 60).0, [255; 3]);
+        assert!(prepare(&bytes, GifSource::Generated).is_err());
+        assert!(prepare(&animation(161), GifSource::Upload).is_err());
     }
     #[test]
     fn replacement_requires_a_saved_cover_and_keeps_both_files_together() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("album");
         let bytes = animation(4);
-        let out = prepare(&bytes, Some(false)).unwrap();
+        let out = prepare(&bytes, GifSource::Upload).unwrap();
         assert!(publish(&dir, &bytes, &out, true).is_err());
         publish(&dir, &bytes, &out, false).unwrap();
         let next = animation(8);
-        let cropped = prepare(&next, Some(true)).unwrap();
-        publish(&dir, &next, &cropped, true).unwrap();
+        let replacement = prepare(&next, GifSource::Upload).unwrap();
+        publish(&dir, &next, &replacement, true).unwrap();
         assert_eq!(std::fs::read(dir.join("original.gif")).unwrap(), next);
         assert_eq!(load(&dir).unwrap().len(), 8);
     }

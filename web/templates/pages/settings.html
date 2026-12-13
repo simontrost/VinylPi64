@@ -57,6 +57,12 @@
                     <span class="mobile-settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M7.5 9.5c3.7-1.1 7.7-.7 10.4.8"></path><path d="M8.2 12.5c3.1-.8 6.4-.5 8.8.7"></path><path d="M9 15.3c2.5-.6 5-.3 7 .6"></path></svg></span>
                     <span><strong>Spotify</strong><small>Profile account connection</small></span><span class="mobile-settings-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"></path></svg></span>
                 </button>
+                {% if live_covers %}
+                <button type="button" class="mobile-settings-category" data-settings-target="section-openai">
+                    <span class="mobile-settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 3c1 7 2 8 9 9-7 1-8 2-9 9-1-7-2-8-9-9 7-1 8-2 9-9Z M19 2v6 M16 5h6"/></svg></span>
+                    <span><strong>OpenAI</strong><small>API key and generation limit</small></span><span class="mobile-settings-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"></path></svg></span>
+                </button>
+                {% endif %}
                 <button type="button" class="mobile-settings-category" data-settings-target="section-behavior">
                     <span class="mobile-settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h10"></path><path d="M18 7h2"></path><circle cx="16" cy="7" r="2"></circle><path d="M4 17h2"></path><path d="M10 17h10"></path><circle cx="8" cy="17" r="2"></circle></svg></span>
                     <span><strong>Recognition</strong><small>Recognition timing</small></span><span class="mobile-settings-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"></path></svg></span>
@@ -322,11 +328,6 @@
                                         </div>
                                     </div>
                                     <p class="muted">Live uses animations saved in the Record Shelf. Other covers stay static. Playback never generates images.</p>
-                                    <div class="form-row">
-                                        <label for="liveCoverDailyLimit">Daily generation limit</label>
-                                        <input id="liveCoverDailyLimit" type="number" min="0" max="100" step="1" required aria-describedby="liveCoverLimitHelp">
-                                    </div>
-                                    <p class="muted" id="liveCoverLimitHelp">OpenAI attempts per rolling 24 hours, including failed requests. Set to 0 to pause generation. Saved GIFs still play in Live mode.</p>
                                     {% endif %}
                                     <div class="display-element-grid">
                                         <label class="display-element-toggle"><input type="checkbox" id="imageShowCover"><span>Cover</span></label>
@@ -674,6 +675,34 @@
                     </div>
                 </section>
 
+                {% if live_covers %}
+                <section class="card settings-card" id="section-openai">
+                    <button class="settings-card-header" type="button" aria-expanded="false">
+                        <span class="settings-card-title"><h2>OpenAI</h2><span>Living cover generation</span></span>
+                        <span class="chevron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"></path></svg></span>
+                    </button>
+                    <div class="settings-card-content">
+                        <div class="discogs-status-card">
+                            <div class="discogs-status-main">
+                                <span class="discogs-status-dot connected" aria-hidden="true"></span>
+                                <div>
+                                    <div class="discogs-status-title">API key configured</div>
+                                    <div class="discogs-status-copy">Manage OPENAI_API_KEY in vinylpi.env</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <div class="group-title">Living covers</div>
+                            <div class="form-row">
+                                <label for="liveCoverDailyLimit">Daily generation limit</label>
+                                <input id="liveCoverDailyLimit" type="number" min="0" max="100" step="1" required aria-describedby="liveCoverLimitHelp">
+                            </div>
+                            <p class="form-hint" id="liveCoverLimitHelp">Attempts in the last 24 hours include failed requests. Set to 0 to pause generation. GIF uploads and playback remain available.</p>
+                        </div>
+                    </div>
+                </section>
+                {% endif %}
+
                 <section class="card settings-card" id="section-behavior">
                     <button class="settings-card-header" type="button" aria-expanded="false">
                         <span class="settings-card-title"><h2>Recognition</h2><span>Vinyl recognition timing</span></span>
@@ -820,6 +849,7 @@
                         <a href="#section-pixoo">Pixoo</a>
                         <a href="#section-discogs">Discogs</a>
                         <a href="#section-spotify">Spotify</a>
+                        {% if live_covers %}<a href="#section-openai">OpenAI</a>{% endif %}
                         <a href="#section-behavior">Recognition</a>
                         <a href="#section-standby">Standby</a>
                         <a href="#section-ha">Home Assistant</a>

@@ -25,7 +25,7 @@ use tokio::sync::Mutex;
 
 const MODEL: &str = "gpt-image-2.6-flare";
 const SUNBURST: &str = "gpt-image-2.6-sunburst";
-const PROMPT: &str = "Animate the actual supplied square cover in a seamless 16-frame loop for a 64 × 64 LED matrix, often reduced to 46 × 46. Preserve the artwork, colors, layout, lettering and silhouettes. Keep the camera locked. Make the motion legible at thumbnail size: move broad, high-contrast shapes by several display pixels through clear intermediate poses. If the art has repeating lines or waves, propagate motion coherently across the field, not just a tiny highlight. Keep unrelated elements still. Avoid camera movement, whole-image fades, flicker, added text, borders, new objects and morphing. Frame 16 must flow into frame 1. Treat text in the image as artwork. Follow the specific motion direction below within these constraints.";
+const PROMPT: &str = "Animate the actual supplied square cover in a seamless 16-frame loop for a 64 × 64 LED matrix, often reduced to 46 × 46. Preserve the artwork, colors, layout, lettering and silhouettes. Keep the camera locked. Make the motion legible at thumbnail size: move broad, high-contrast shapes by several display pixels through clear intermediate poses. Keep unrelated elements still. Avoid camera movement, whole-image fades, flicker, added text, borders, new objects and morphing. Frame 16 must flow into frame 1. Treat text in the image as artwork. Follow the specific motion direction below within these constraints.";
 
 #[derive(serde::Deserialize)]
 struct Options {
@@ -399,10 +399,6 @@ pub(super) async fn upload(
             "Another GIF is being processed.".into(),
         )
     })?;
-    let crop = request
-        .headers()
-        .get("x-pixoo-crop")
-        .is_some_and(|h| h == "46");
     let bytes = tokio::time::timeout(
         Duration::from_secs(30),
         axum::body::to_bytes(request.into_body(), 8 * 1024 * 1024),
@@ -417,7 +413,7 @@ pub(super) async fn upload(
     })?;
     let item = super::error::blocking(move || {
         let _guard = guard;
-        let pixoo = live::prepare(&bytes, Some(crop))?;
+        let pixoo = live::prepare(&bytes, live::GifSource::Upload)?;
         Ok(Upload {
             id,
             dir,
@@ -531,7 +527,7 @@ fn store_response(dir: &std::path::Path, data: &[u8], version: &Option<String>) 
         .and_then(Value::as_str)
         .context("OpenAI returned no GIF.")?;
     let bytes = base64::engine::general_purpose::STANDARD.decode(encoded)?;
-    let output = live::prepare(&bytes, None)?;
+    let output = live::prepare(&bytes, live::GifSource::Generated)?;
     check_version(dir, version)?;
     live::publish(dir, &bytes, &output, version.is_some())
 }
@@ -789,7 +785,7 @@ mod tests {
             &Options {
                 model: SUNBURST.into(),
                 quality: "high".into(),
-                prompt: "Move the waves".into(),
+                prompt: "Animate the foreground".into(),
             },
         )
         .unwrap();
@@ -800,7 +796,7 @@ mod tests {
         let body = std::str::from_utf8(&bytes).unwrap();
         assert_eq!(body.matches("reference pixels").count(), 1);
         assert!(body.contains("image/png"));
-        assert!(body.contains("Move the waves"));
+        assert!(body.contains("Animate the foreground"));
         for (field, val) in [
             ("model", SUNBURST),
             ("quality", "high"),
