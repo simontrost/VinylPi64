@@ -37,7 +37,40 @@
     let drag = null;
     let pointerDragged = false;
 
-    document.getElementById("shelf-live")?.addEventListener("click", () => {
+    const live = document.getElementById("shelf-live");
+    const editor = document.getElementById("living-cover");
+    let statusTimer;
+    let statusRequest;
+
+    function markCover(ready) {
+        live.classList.toggle("has-cover", ready);
+        live.title = ready ? "Living cover saved" : "Living cover";
+        live.setAttribute("aria-label", live.title);
+    }
+
+    function refreshCover(delay = 200) {
+        if (!live) return;
+        clearTimeout(statusTimer);
+        statusRequest?.abort();
+        const record = records[active];
+        if (!record || editor?.open) return;
+        const controller = new AbortController();
+        statusRequest = controller;
+        statusTimer = setTimeout(async () => {
+            try {
+                const response = await fetch("/api/live-covers/" + record.release_id, {
+                    cache: "no-store", signal: controller.signal,
+                });
+                const data = await response.json();
+                if (controller.signal.aborted || !response.ok || typeof data.ready !== "boolean") return;
+                markCover(data.ready);
+                if (data.running) refreshCover(3000);
+            } catch { /* The editor remains usable if the status check fails. */ }
+        }, delay);
+    }
+
+    editor?.addEventListener("close", () => refreshCover(0));
+    live?.addEventListener("click", () => {
         if (!spin && records[active]) {
             document.dispatchEvent(new CustomEvent("vinylpi:living-cover", { detail: records[active] }));
         }
@@ -218,6 +251,8 @@
         pressingAnnouncement.textContent = "";
         if (coverHadFocus) covers.get(index).focus({ preventScroll: true });
         const record = records[active];
+        if (live) markCover(false);
+        refreshCover();
         title.textContent = record.title;
         artist.textContent = record.artist;
         position.textContent = `${active + 1} / ${records.length}`;
@@ -336,6 +371,7 @@
         spin.cancel();
         spin = null;
         stage.inert = false;
+        find.disabled = false;
         random.removeAttribute("aria-disabled");
         caption.removeAttribute("aria-busy");
     }
@@ -361,6 +397,7 @@
         }
 
         stage.inert = true;
+        find.disabled = true;
         random.setAttribute("aria-disabled", "true");
         caption.setAttribute("aria-busy", "true");
         play.disabled = true;
@@ -404,6 +441,65 @@
         }
     });
 
+    const find = document.getElementById("shelf-find");
+    const search = document.getElementById("shelf-search");
+    const query = document.getElementById("shelf-query");
+    const results = document.getElementById("shelf-results");
+    const count = document.getElementById("shelf-count");
+    const normalize = value => value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+    let searchKeys = [];
+
+    function showResults() {
+        const words = normalize(query.value).split(/\s+/).filter(Boolean);
+        const fragment = document.createDocumentFragment();
+        let matches = 0;
+        searchKeys.forEach((key, index) => {
+            if (!words.every(word => key.includes(word))) return;
+            matches++;
+            const button = document.createElement("button");
+            button.type = "button";
+            button.dataset.index = index;
+            const detail = document.createElement("small");
+            detail.textContent = records[index].artist + " · #" + (index + 1);
+            button.append(records[index].title, detail);
+            fragment.append(button);
+        });
+        count.textContent = matches ? matches + " / " + records.length : "No matching records";
+        results.replaceChildren(fragment);
+        results.scrollTop = 0;
+    }
+
+    find.addEventListener("click", () => {
+        query.value = "";
+        showResults();
+        search.showModal();
+    });
+    query.addEventListener("input", showResults);
+    search.addEventListener("keydown", event => {
+        if (event.isComposing) return;
+        if (event.target === query && event.key === "Enter") {
+            event.preventDefault();
+            results.firstElementChild?.click();
+        } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            const item = event.target.closest("[data-index]");
+            event.preventDefault();
+            if (event.key === "ArrowDown") {
+                (item ? item.nextElementSibling : results.firstElementChild)?.focus();
+            } else {
+                (item?.previousElementSibling || query).focus();
+            }
+        }
+    });
+    results.addEventListener("click", event => {
+        const item = event.target.closest("[data-index]");
+        if (!item) return;
+        search.close();
+        clearTimeout(settleTimer);
+        target = null;
+        landOnRecord(Number(item.dataset.index));
+        viewport.focus({ preventScroll: true });
+    });
+
     function arrangeRecords() {
         stopSpin();
         const folderId = Number(folder.value);
@@ -423,6 +519,8 @@
         viewport.scrollLeft = 0;
         track.replaceChildren();
         covers.clear();
+        searchKeys = records.map(record => normalize(record.artist + " " + record.title));
+        find.disabled = !records.length;
         gallery.hidden = records.length === 0;
         message.textContent = records.length ? "" : "There are no synced records in this folder.";
         measure();

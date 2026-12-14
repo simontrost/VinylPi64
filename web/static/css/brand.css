@@ -216,8 +216,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
     box-shadow: none;
 }
 
-.header-logo-link,
-.record-shelf-link {
+.header-logo-link {
     color: var(--purple);
 }
 
@@ -226,7 +225,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
     color: var(--yellow);
 }
 
-.dashboard-header-actions .header-logo-link,
+.record-shelf-link,
 #stats-library-link {
     color: var(--pink);
 }

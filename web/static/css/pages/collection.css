@@ -12,8 +12,8 @@
 
 .record-shelf-header {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    grid-template-areas: "title filters close";
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "title filters find close";
     align-items: center;
     gap: 16px;
     padding-inline: var(--shelf-inset);
@@ -77,6 +77,46 @@
 }
 
 .record-shelf :focus-visible { outline: 2px solid var(--yellow); outline-offset: -2px; }
+
+#shelf-live.has-cover svg { fill: currentColor; }
+#shelf-find { grid-area: find; }
+#shelf-search {
+    width: min(460px, 94vw);
+    margin: 8dvh auto auto;
+    padding: 16px;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: 20px;
+}
+#shelf-search::backdrop { background: rgb(0 0 0 / 65%); }
+#shelf-search form { display: flex; gap: 10px; }
+#shelf-query {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 12px;
+    font-size: 16px;
+    color: var(--text);
+    border-radius: 12px;
+}
+#shelf-count { margin: 12px 4px 6px; color: var(--muted); font-size: 13px; }
+#shelf-results { max-height: 55dvh; overflow-y: auto; overscroll-behavior: contain; }
+#shelf-results button {
+    display: grid;
+    gap: 3px;
+    width: 100%;
+    padding: 10px;
+    border: 0;
+    border-radius: 10px;
+    color: var(--text);
+    background: transparent;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 15px;
+}
+#shelf-results small { color: var(--muted); font-weight: normal; }
+#shelf-results button:is(:hover, :focus-visible) { background: var(--surface-3); }
 
 .record-shelf-gallery {
     display: flex;
@@ -335,9 +375,12 @@
 .record-shelf-state p { margin: 8px 0; }
 .record-shelf-state a { color: var(--yellow); }
 
+@media (max-width: 820px) {
+    .record-shelf-header { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "title find close" "filters filters filters"; gap: 8px; }
+}
+
 @media (max-width: 560px) {
     .record-shelf { --shelf-inset: 14px; --cover-size: min(68vw, max(194px, 48svh)); }
-    .record-shelf-header { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title close" "filters filters"; gap: 8px; }
     .record-shelf-filters select { max-width: 48vw; }
     .record-shelf-arrow { width: 40px; height: 40px; min-height: 40px; }
 }

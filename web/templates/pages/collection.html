@@ -5,11 +5,11 @@
 
 {% block page_styles %}
     {% if live_covers %}<link rel="stylesheet" href="/static/css/pages/live_covers.css?v=5">{% endif %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/collection.css') }}?v=5">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/collection.css') }}?v=6">
 {% endblock %}
 {% block page_scripts %}
     <script src="{{ url_for('static', filename='js/pages/random_record.js') }}?v=20261212-shelf" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=6" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=7" defer></script>
     {% if live_covers %}<script src="/static/js/pages/live_covers.js?v=6" defer></script>{% endif %}
 {% endblock %}
 
@@ -30,10 +30,25 @@
                 </select>
             </label>
         </div>
+        <button type="button" class="record-shelf-close" id="shelf-find" disabled
+                aria-label="Search records" title="Search records" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        </button>
         <a href="/" class="record-shelf-close" aria-label="Close Record Shelf" title="Back to dashboard">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
         </a>
     </header>
+
+    <dialog id="shelf-search" aria-label="Search records">
+        <form method="dialog">
+            <input id="shelf-query" type="search" placeholder="Artist or album" aria-label="Artist or album" autocomplete="off" autofocus>
+            <button type="submit" class="record-shelf-close" aria-label="Close search">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+        </form>
+        <p id="shelf-count" role="status"></p>
+        <div id="shelf-results"></div>
+    </dialog>
 
     <div id="shelf-gallery" class="record-shelf-gallery" hidden>
         <div id="shelf-stage" class="record-shelf-stage">
