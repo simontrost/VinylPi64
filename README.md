@@ -17,21 +17,21 @@ VinylPi64 identifies music from a USB turntable using a native Rust fingerprinti
 
 - Vinyl recognition from USB audio using native Rust audio fingerprinting and Spotify playback recognition
 - Album artwork, artist, title, album, genre, and track metadata
-- Low-power audio standby with configurable wake-on-audio and audio-level auto-standby
-- Optional failure-based auto-standby for Vinyl and Spotify
+- Low-power audio standby with configurable wake-on-audio
 - Pickup usage tracking based on configurable input-level thresholds
 - Custom Pixoo renderer with:
   - dynamic or manual background and text colors
   - configurable cover size, typography, spacing, and marquee text
   - fallback images
 - Local web app with:
+  - discogs integration and digital record shelf, randomizer
   - live dashboard updates and Vinyl / Spotify / Off modes
-  - lyrics and track information
+  - synchronized lyrics and track information
   - Pixoo brightness, channels, discovery, reboot, and community GIFs
-  - statistics for listening time, pickup usage, songs, artists, albums, genres, and covers
+  - statistics for listening time, pickup usage, songs, artists, albums, genres, and more
 - SQLite storage for songs, statistics, caches, and runtime state
-- Configurable adaptive sample duration after failed recognitions
-- Optional Home Assistant color-sync integration
+- optional living/animated covers
+- optional Home Assistant color-sync integration
 
 ## Hardware
 
@@ -45,11 +45,22 @@ Other hardware can work as well, but may require adjustments. A turntable withou
 
 ## Screenshots
 
-### Generated Pixoo frames
+### Pixoo display examples
 
-| Static frame examples | Scrolling text |
-|---|---|
-| <img src="assets/readme/preview.png" width="480" alt="Generated Pixoo frame examples"> | <img src="assets/readme/scroll_example.gif" width="256" alt="Animated Pixoo frame with scrolling artist and song title"> |
+These 64 × 64 previews are enlarged 4×. [Living Covers](#living-covers-optional) animate the artwork, and long track titles scroll to fit the display. Textual information covers song, artist, album (all optional).
+
+<table>
+  <tr>
+    <td><img src="assets/readme/fade_to_black.gif" width="256" alt="Metallica – Ride the Lightning with Fade to Black below the artwork"></td>
+    <td><img src="assets/readme/jarofflies.gif" width="256" alt="Alice in Chains – Jar of Flies, full-screen animated cover"></td>
+    <td><img src="assets/readme/mice_on_venus.gif" width="256" alt="Minecraft grass block above C418 and Mice on Venus"></td>
+  </tr>
+  <tr>
+    <td><img src="assets/readme/mesmerize.gif" width="256" alt="System of a Down – Mezmerize, full-screen animated cover"></td>
+    <td><img src="assets/readme/your_latest_trick.gif" width="256" alt="Dire Straits – Brothers in Arms with the scrolling title Your Latest Trick"></td>
+    <td><img src="assets/readme/out_of_the_dark.gif" width="256" alt="Falco and Out of the Dark below the animated cover"></td>
+  </tr>
+</table>
 
 ### Hardware setup
 

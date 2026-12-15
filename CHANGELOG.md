@@ -1,8 +1,21 @@
 ## [unreleased]
 
+### Documentation
+
+- Update RADME with living covers
+## [0.6.7] - 2026-12-15
+
 ### Features
 
 - Save debug gifs
+
+### Continuous Integration
+
+- Resolve clippy warning
+
+### Maintenance
+
+- Bump verison to v0.6.7
 ## [0.6.6] - 2026-12-14
 
 ### Features
