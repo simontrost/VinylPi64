@@ -130,6 +130,7 @@ pub(super) fn time_to_next_pixel(elapsed: Duration, pixels_per_second: f64) -> D
     Duration::from_secs_f64(seconds)
 }
 
+#[derive(Clone)]
 pub struct Composition {
     pub(super) live: Vec<RgbImage>,
     pub(super) cover_rect: (u32, u32),

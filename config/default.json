@@ -90,6 +90,8 @@
     "logs": true,
     "pixoo_frame_path": "",
     "preview_path": "",
+    "save_pixoo_gif": false,
+    "save_preview_gif": false,
     "wav_path": ""
   },
   "fallback": {

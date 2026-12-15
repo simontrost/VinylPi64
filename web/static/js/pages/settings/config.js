@@ -235,6 +235,8 @@ async function hydrateConfig() {
         !!debug.pixoo_frame_path;
     document.getElementById("debugPreviewEnabled").checked =
         !!debug.preview_path;
+    document.getElementById("debugPixooGifEnabled").checked = !!debug.save_pixoo_gif;
+    document.getElementById("debugPreviewGifEnabled").checked = !!debug.save_preview_gif;
     document.getElementById("debugWavEnabled").checked =
         !!debug.wav_path;
 
@@ -511,6 +513,8 @@ function collectSettingsConfig(source) {
         ? "data/debug/pixoo_frame.png" : "";
     debug.preview_path = document.getElementById("debugPreviewEnabled").checked
         ? "data/debug/preview.png" : "";
+    debug.save_pixoo_gif = document.getElementById("debugPixooGifEnabled").checked;
+    debug.save_preview_gif = document.getElementById("debugPreviewGifEnabled").checked;
     debug.wav_path = document.getElementById("debugWavEnabled").checked
         ? "data/debug/recording.wav" : "";
 

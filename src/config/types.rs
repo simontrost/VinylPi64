@@ -141,6 +141,10 @@ pub struct Debug {
     pub logs: bool,
     pub pixoo_frame_path: String,
     pub preview_path: String,
+    #[serde(default)]
+    pub save_pixoo_gif: bool,
+    #[serde(default)]
+    pub save_preview_gif: bool,
     pub wav_path: String,
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,

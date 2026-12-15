@@ -1,3 +1,4 @@
+mod debug_gif;
 pub(crate) mod live;
 mod pixoo;
 mod render;
@@ -281,6 +282,33 @@ impl Display {
                         db.log("WARNING", &format!("Debug image export failed: {e}"));
                     }
                 }
+                let export_gifs = |source: Option<PathBuf>| {
+                    if !cfg.debug.save_pixoo_gif && !cfg.debug.save_preview_gif {
+                        return;
+                    }
+                    let dir = root.join("data/debug");
+                    let generation = self.generation.clone();
+                    let db = db.clone();
+                    let debug = cfg.debug.clone();
+                    let speed = cfg.image.marquee_speed;
+                    let content = source
+                        .is_none()
+                        .then(|| (composition.clone(), still.clone()));
+                    tokio::task::spawn_blocking(move || {
+                        let current = || generation.load(Ordering::SeqCst) == revision;
+                        let result = debug_gif::export(&dir, &debug, current, |path| {
+                            if let Some(source) = source {
+                                std::fs::copy(source, path)?;
+                            } else if let Some((track, image)) = content {
+                                write_pixoo_gif(path, track.as_ref(), image.as_ref(), speed)?;
+                            }
+                            Ok(())
+                        });
+                        if let Err(e) = result {
+                            db.log("WARNING", &format!("Debug GIF export failed: {e}"));
+                        }
+                    });
+                };
                 if cfg.divoom.animation_mode == "gif_url" {
                     // Static images must replace the device-side song GIF too.
                     // Draw/SendHttpGif alone can flash briefly, then the old
@@ -294,6 +322,7 @@ impl Display {
                         still.as_ref(),
                         cfg.image.marquee_speed,
                     )?;
+                    export_gifs(Some(dir.join(format!("{token}.gif"))));
                     // Keep disk use bounded; a previously served GIF may remain cached by Pixoo.
                     let mut files = std::fs::read_dir(&dir)?
                         .filter_map(Result::ok)
@@ -325,6 +354,7 @@ impl Display {
                         .await?;
                     return Ok(());
                 }
+                export_gifs(None);
                 if cfg.divoom.animation_mode == "rgb_animation" {
                     let started = Instant::now();
                     self.pixoo

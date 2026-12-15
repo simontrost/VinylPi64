@@ -125,3 +125,14 @@ test('blank numeric input is not saved as a default', async () => {
     assert.deepEqual(f.posts, []);
     assert.ok(f.messages.some(message => message.includes('Missing numeric setting')));
 });
+
+test('GIF diagnostics can be saved independently of PNG exports', async () => {
+    const f = fixture();
+    await f.run('loadConfig()');
+    for (const [id, key] of [['debugPixooGifEnabled', 'save_pixoo_gif'], ['debugPreviewGifEnabled', 'save_preview_gif']]) {
+        assert.equal(f.nodes.get(id).checked, false);
+        f.nodes.get(id).checked = true;
+        await f.run('saveConfig({preventDefault(){}})');
+        assert.deepEqual(f.posts.at(-1), {debug: {[key]: true}});
+    }
+});
