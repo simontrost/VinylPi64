@@ -37,7 +37,7 @@ pub(super) fn export(
                 "Expected a 64x64 Pixoo frame"
             );
             let mut scaled = Vec::with_capacity(256 * 256);
-            for row in frame.buffer.chunks_exact(64) {
+            for row in frame.buffer.as_chunks::<64>().0 {
                 let start = scaled.len();
                 for &pixel in row {
                     scaled.extend_from_slice(&[pixel; 4]);

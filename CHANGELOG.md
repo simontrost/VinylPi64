@@ -1,3 +1,18 @@
+## [unreleased]
+
+### Features
+
+- Save debug gifs
+## [0.6.6] - 2026-12-14
+
+### Features
+
+- Search funcion in record shelf
+- Change symbol when living cover is available
+
+### Bug Fixes
+
+- Button coloring dashboard
 ## [0.6.5] - 2026-12-13
 
 ### Features
