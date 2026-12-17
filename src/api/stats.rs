@@ -142,8 +142,15 @@ pub(super) async fn stats_recent(
 
 pub(super) async fn stats_years(State(app): State<Arc<App>>) -> ApiResult {
     use chrono::Datelike;
-    let years=app.db.query("SELECT year FROM yearly_plays UNION SELECT year FROM yearly_albums UNION SELECT year FROM yearly_usage UNION SELECT ? ORDER BY year DESC",[chrono::Local::now().year()])?;
-    ok(json!({"years":years.iter().map(|v|v["year"].clone()).collect::<Vec<_>>()}))
+    #[derive(serde::Serialize)]
+    struct Years {
+        years: Vec<i32>,
+    }
+    let years = app.db.with(|c| {
+        let mut stmt = c.prepare("SELECT year FROM yearly_plays UNION SELECT year FROM yearly_albums UNION SELECT year FROM yearly_usage UNION SELECT ? ORDER BY year DESC")?;
+        Ok(stmt.query_map([chrono::Local::now().year()], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?)
+    })?;
+    ok(Years { years })
 }
 
 pub(super) async fn stats_events(
@@ -151,10 +158,38 @@ pub(super) async fn stats_events(
     Query(q): Query<HashMap<String, String>>,
 ) -> ApiResult {
     let (scope, year) = filter(&q)?;
-    let events=app.db.query("SELECT source,event_type,occurred_at,artist,title,album FROM playback_events WHERE event_type!='prediction' AND (?='combined' OR source=?) AND (? IS NULL OR CAST(strftime('%Y',occurred_at,'unixepoch','localtime') AS INTEGER)=?) ORDER BY occurred_at DESC LIMIT 200",rusqlite::params![scope,scope,year,year])?;
-    ok(
-        json!({"events":events,"legacy_year":2026,"note":"Pre-migration aggregates were assigned to 2026 without individual timestamps."}),
-    )
+    #[derive(serde::Serialize)]
+    struct Event {
+        source: String,
+        event_type: String,
+        occurred_at: i64,
+        artist: Option<String>,
+        title: Option<String>,
+        album: Option<String>,
+    }
+    #[derive(serde::Serialize)]
+    struct History {
+        events: Vec<Event>,
+        legacy_year: Option<i32>,
+        note: String,
+    }
+    let history = app.db.with(|c| {
+        let mut stmt = c.prepare("SELECT source,event_type,occurred_at,artist,title,album FROM playback_events WHERE event_type!='prediction' AND (?='combined' OR source=?) AND (? IS NULL OR CAST(strftime('%Y',occurred_at,'unixepoch','localtime') AS INTEGER)=?) ORDER BY occurred_at DESC LIMIT 200")?;
+        let events = stmt.query_map(rusqlite::params![scope,scope,year,year], |row| Ok(Event {
+            source: row.get(0)?, event_type: row.get(1)?, occurred_at: row.get(2)?,
+            artist: row.get(3)?, title: row.get(4)?, album: row.get(5)?,
+        }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let legacy_year = c.query_row(
+            "SELECT CASE WHEN COUNT(DISTINCT value)=1 THEN CAST(MIN(value) AS INTEGER) END
+             FROM meta WHERE key IN ('annual_seed_vinyl_v1','annual_seed_spotify_v1')
+             AND (?1='combined' OR key='annual_seed_' || ?1 || '_v1')", [&scope], |row| row.get(0))?;
+        let note = match legacy_year {
+            Some(y) => format!("Pre-migration aggregates were assigned to {y} without individual timestamps."),
+            None => "Pre-migration aggregates have no individual timestamps.".to_owned(),
+        };
+        Ok(History { events, legacy_year, note })
+    })?;
+    ok(history)
 }
 
 pub(super) async fn stats_share_card(

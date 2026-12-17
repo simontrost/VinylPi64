@@ -1,3 +1,4 @@
+use super::confirmation::Confirmation;
 use super::observation::runout_ready;
 use super::playback::ConfirmationCheckpoint;
 use super::*;
@@ -446,4 +447,126 @@ fn wake_debounce() {
     assert!(!w.observe(-90., 1., &cfg));
     assert!(!w.observe(-30., 1., &cfg));
     assert!(w.observe(-30., 1., &cfg));
+}
+
+// Run the actual observation handler with a temporary DB and no audio,
+// network or display workers. A match updates the UI before it counts.
+#[tokio::test]
+async fn replay_vinyl_confirmation_dropout_and_spotify_pause() -> Result<()> {
+    use crate::display::Pixoo;
+    use observation::{LoopState, ObservationContext};
+    let temp = tempfile::tempdir()?;
+    let config = Arc::new(ConfigStore::open(temp.path().join("config.json"))?);
+    let db = Db::open(&temp.path().join("test.db"))?;
+    let client = crate::net::client()?;
+    let (display, display_rx) = Display::new(Arc::new(Pixoo::new(client.clone(), config.clone())));
+    let services = Services {
+        config,
+        db: db.clone(),
+        display: Arc::new(display),
+        spotify: Arc::new(Spotify::new(client.clone(), db.clone())),
+        discogs: Arc::new(Discogs::new(client.clone(), db.clone())),
+        metadata: Arc::new(Metadata::new(client.clone(), db.clone())),
+        client,
+    };
+    let (engine, _commands) = Engine::new();
+    let mut cfg = Config::default();
+    cfg.behavior.stats_min_consecutive = 2.;
+    cfg.behavior.predictive_recognition_enabled = false;
+    cfg.fallback.after_seconds = 60.;
+    cfg.spotify.auto_sleep_enabled = false;
+    let context = |mode| ObservationContext {
+        engine: &engine,
+        mode,
+        cfg: &cfg,
+        services: &services,
+        audio: &engine.audio_service,
+        seconds: 4.,
+        calibrating: false,
+    };
+    let mut state = LoopState::default();
+    let mut song = track("Rotten Apple");
+    song.progress_ms = Some(15000);
+    song.extra
+        .insert("playback_observed_at".into(), json!(1000));
+    song.extra.insert("discogs_release_id".into(), json!(123));
+    let vinyl = |track| {
+        Ok(Observation::Vinyl {
+            track,
+            timing: recognition::CaptureTiming {
+                started: Instant::now(),
+                seconds: 4.,
+            },
+        })
+    };
+    let plays = || {
+        db.query(
+            "SELECT COUNT(*) AS n FROM playback_events WHERE event_type='play'",
+            [],
+        )
+        .unwrap()[0]["n"]
+            .clone()
+    };
+    for expected in [0, 1, 1] {
+        state
+            .handle_observation(context(Mode::Vinyl), vinyl(Some(song.clone())))
+            .await;
+        assert_eq!(plays(), expected);
+        assert_eq!(engine.status.borrow()["recognition_source"], "shazam");
+        assert_eq!(engine.status.borrow()["discogs_release_id"], 123);
+    }
+    // A provider correction alone must not restart the display. Manual
+    // release selection must refresh the cover even for the same recording.
+    let revision = display_rx.borrow().0;
+    let mut alternate = song.clone();
+    alternate
+        .extra
+        .insert("discogs_release_id".into(), json!(456));
+    state
+        .handle_observation(context(Mode::Vinyl), vinyl(Some(alternate)))
+        .await;
+    assert_eq!(display_rx.borrow().0, revision);
+    let mut selected = song.clone();
+    selected
+        .extra
+        .insert("discogs_match_source".into(), json!("selected_release"));
+    state
+        .handle_observation(context(Mode::Vinyl), vinyl(Some(selected)))
+        .await;
+    assert_eq!(display_rx.borrow().0, revision + 1);
+    assert_eq!(plays(), 1);
+    state
+        .handle_observation(context(Mode::Vinyl), vinyl(None))
+        .await;
+    assert_eq!(engine.status.borrow()["is_playing"], true);
+    assert_eq!(engine.status.borrow()["progress_ms"], 15000);
+    state.miss.fallback_since = Some(Instant::now() - Duration::from_secs(61));
+    state
+        .handle_observation(context(Mode::Vinyl), vinyl(None))
+        .await;
+    assert_eq!(engine.status.borrow()["is_playing"], false);
+    assert!(state.display_fallback);
+    state.reset_session(None);
+    assert!(state.miss.fallback_since.is_none());
+    song.track_id = Some("id".into());
+    song.extra.insert("is_playing".into(), json!(false));
+    state
+        .handle_observation(
+            context(Mode::Spotify),
+            Ok(Observation::Spotify(Some(song.clone()))),
+        )
+        .await;
+    assert_eq!(plays(), 1);
+    assert_eq!(engine.status.borrow()["is_playing"], false);
+    song.extra.insert("is_playing".into(), json!(true));
+    state
+        .handle_observation(context(Mode::Spotify), Ok(Observation::Spotify(Some(song))))
+        .await;
+    assert_eq!(engine.status.borrow()["recognition_source"], "spotify");
+    assert_eq!(
+        engine.status.borrow()["playback_poll_ms"],
+        cfg.spotify.poll_seconds * 1000.
+    );
+    assert_eq!(plays(), 2);
+    Ok(())
 }

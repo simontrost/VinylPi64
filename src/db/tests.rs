@@ -1,5 +1,6 @@
 use super::Db;
 use crate::model::{Mode, Track};
+use chrono::{Datelike, Local};
 use rusqlite::Connection;
 use serde_json::json;
 
@@ -56,7 +57,7 @@ fn seed_historical_totals_once() {
     for _ in 0..2 {
         let db = Db::open(&p).unwrap();
         assert_eq!(
-            db.stats("vinyl", Some(2026)).unwrap()["top_songs"][0]["count"],
+            db.stats("vinyl", Some(Local::now().year())).unwrap()["top_songs"][0]["count"],
             8
         );
         assert!(

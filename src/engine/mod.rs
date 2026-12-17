@@ -5,7 +5,6 @@ mod recognition;
 mod standby;
 #[cfg(test)]
 mod tests;
-use confirmation::Confirmation;
 use playback::PlaybackResume;
 use standby::Wake;
 
@@ -19,7 +18,6 @@ use crate::{
     display::{Content, Display},
     metadata::Metadata,
     model::{Mode, Track},
-    prediction::{Anchor, DurationResolver, Prediction, fill_cached},
     spotify::Spotify,
 };
 use anyhow::{Context, Result, ensure};
@@ -32,11 +30,15 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 // Timing describes the actual recognition window, not the HTTP response time.
-type Observation = (
-    Option<Track>,
-    Option<f64>,
-    Option<recognition::CaptureTiming>,
-);
+enum Observation {
+    Inactive,
+    Level(f64),
+    Spotify(Option<Track>),
+    Vinyl {
+        track: Option<Track>,
+        timing: recognition::CaptureTiming,
+    },
+}
 fn fallback_deadline(
     since: Option<Instant>,
     next_capture: tokio::time::Instant,
@@ -280,28 +282,10 @@ impl Engine {
         s: Services,
         cancel: CancellationToken,
     ) {
-        let mut confirmation = Confirmation::default();
-        let mut resume: Option<PlaybackResume> = None;
-        let mut last: Option<Track> = None;
-        let mut last_generation: Option<u64> = None;
-        let mut failures = 0usize;
-        let mut first_failed_capture: Option<Instant> = None;
-        let mut fallback_since: Option<Instant> = None;
-        let mut duration_resolver = DurationResolver::default();
-        let mut wake = Wake {
-            armed: true,
-            ..Default::default()
-        };
-        let mut manual = false;
+        let mut state = observation::LoopState::default();
         let audio_service = self.audio_service.clone();
         let mut analysis_rx = audio_service.analysis.subscribe();
         let mut calibration_rx = audio_service.calibration.subscribe();
-        let mut anchor: Option<Anchor> = None;
-        let mut predicted: Option<Prediction> = None;
-        // When multi-track mode advances, keep the recent guess available for
-        // a real match that arrives late (e.g. a slightly inaccurate duration).
-        let mut recent_predictions: Vec<Prediction> = Vec::new();
-        let mut runout_shown = false;
         let audio_cancel = cancel.child_token();
         let _audio_guard = audio_cancel.clone().drop_guard();
         let audio_task = tokio::spawn(audio_service.clone().run(
@@ -310,11 +294,6 @@ impl Engine {
             self.mode.subscribe(),
             audio_cancel.clone(),
         ));
-        let mut display_fallback = true;
-        let mut next = tokio::time::Instant::now();
-        let mut spotify_previous: Option<(String, i64, Instant)> = None;
-        let mut unavailable = 0u32;
-        let mut audio_warning_last_logged: Option<Instant> = None;
         let mut config_rx = s.config.tx.subscribe();
         loop {
             let mode = self.get_mode();
@@ -323,111 +302,9 @@ impl Engine {
             let calibrating = calibration_rx.borrow_and_update().is_some();
             let sleep_allowed = mode == Mode::Vinyl
                 && cfg.behavior.vinyl_audio_sleep_enabled
-                && (!manual || !cfg.behavior.vinyl_manual_shutdown_only)
+                && (!state.manual || !cfg.behavior.vinyl_manual_shutdown_only)
                 && !calibrating;
-            if anchor
-                .as_ref()
-                .is_some_and(|a| !a.same_track(&a.track, snapshot))
-            {
-                anchor = None;
-            }
-            let prediction_now = Instant::now();
-            // Apply background results to the active prediction without restarting
-            // its timeline or animation. A newly discovered length is measured
-            // from the original estimated start, not from the lookup completion.
-            if mode == Mode::Vinyl
-                && cfg.behavior.predictive_recognition_enabled
-                && cfg.discogs.enabled
-                && let Some(p) = predicted
-                    .as_mut()
-                    .filter(|p| p.visible && p.same_session(snapshot))
-            {
-                if p.track.duration_ms.is_none() {
-                    duration_resolver.request(&p.track, &s.discogs, &s.metadata, &s.db);
-                    if fill_cached(&s.db, &mut p.track) {
-                        p.refresh_duration(cfg.behavior.prediction_unknown_max_seconds);
-                        if p.counted_in_stats
-                            && !p.duration_counted
-                            && let Some(duration) = p.track.duration_ms
-                        {
-                            match s.db.seconds(
-                                mode,
-                                Some(&p.track.key(mode)),
-                                duration as f64 / 1000.,
-                                false,
-                            ) {
-                                Ok(()) => p.duration_counted = true,
-                                Err(e) => s.db.log(
-                                    "ERROR",
-                                    &format!("Prediction duration statistics write failed: {e}"),
-                                ),
-                            }
-                        }
-                        let mut v = self.status.borrow().clone();
-                        v["duration_ms"] = json!(p.track.duration_ms);
-                        v["duration_source"] = p.track.extra["duration_source"].clone();
-                        v["duration_approximate"] = p.track.extra["duration_approximate"].clone();
-                        v["prediction_elapsed_ms"] =
-                            json!(p.elapsed(prediction_now).as_millis() as u64);
-                        self.status.send_replace(v);
-                        s.db.log("INFO", &format!("Prediction duration resolved: {} – {} ({:.1}s, {}); elapsed {:.1}s, remaining {:.1}s", p.track.artist, p.track.title, p.track.duration_ms.unwrap_or_default() as f64 / 1000., p.track.extra["duration_source"].as_str().unwrap_or("unknown source"), p.elapsed(prediction_now).as_secs_f64(), p.remaining(prediction_now).as_secs_f64()));
-                    }
-                }
-                // Also apply a changed safety setting while a length is unknown.
-                if p.track.duration_ms.is_none() {
-                    p.refresh_duration(cfg.behavior.prediction_unknown_max_seconds);
-                }
-            }
-            if let Some(a) = anchor.as_mut().filter(|a| a.track.duration_ms.is_none()) {
-                fill_cached(&s.db, &mut a.track);
-            }
-            if let Some(p) = predicted.as_mut()
-                && p.visible
-                && (!cfg.behavior.predictive_recognition_enabled
-                    || !cfg.discogs.enabled
-                    || !(p.valid(snapshot, prediction_now)
-                        || (cfg.behavior.prediction_multiple
-                            && p.awaiting_advance(snapshot, prediction_now))))
-            {
-                let reason = if !cfg.behavior.predictive_recognition_enabled || !cfg.discogs.enabled
-                {
-                    "prediction disabled"
-                } else {
-                    p.end_reason(snapshot, prediction_now)
-                };
-                s.db.log(
-                    "INFO",
-                    &format!(
-                        "Prediction ended: {} – {} ({reason}; elapsed {:.1}s)",
-                        p.track.artist,
-                        p.track.title,
-                        p.elapsed(prediction_now).as_secs_f64()
-                    ),
-                );
-                p.visible = false;
-                let mut v = self.status.borrow().clone();
-                v["is_playing"] = json!(false);
-                v["recognition_source"] = json!("unconfirmed");
-                self.status.send_replace(v);
-                if !runout_shown {
-                    s.display.show(Content::Fallback(false));
-                }
-                display_fallback = true;
-            }
-            if predicted
-                .as_ref()
-                .is_some_and(|p| !p.same_session(snapshot))
-            {
-                predicted = None;
-            }
-            recent_predictions.retain(|p| p.confirmable(snapshot, Instant::now()));
-            if (!cfg.behavior.predictive_recognition_enabled
-                || !cfg.behavior.prediction_multiple
-                || !cfg.discogs.enabled)
-                && let Some(p) = predicted.as_mut()
-            {
-                p.chain_allowed = false;
-            }
+            state.refresh_predictions(self.as_ref(), &s, &cfg, mode, snapshot);
             let (selected_release, selection_deadline) = self
                 .record_selection
                 .borrow()
@@ -435,7 +312,7 @@ impl Engine {
                 .map_or((None, None), |(record, deadline)| {
                     (Some(record.release_id), Some(*deadline))
                 });
-            let seconds = standby::sample_seconds(&cfg, mode, failures);
+            let seconds = standby::sample_seconds(&cfg, mode, state.miss.failures);
             // Keep the in-flight capture alive when the fallback deadline expires.
             // In particular, do not restart progressive collection at the deadline.
             let event = {
@@ -444,41 +321,49 @@ impl Engine {
                     cfg: &cfg,
                     audio: &audio_service,
                     services: &s,
-                    last: last.as_ref(),
+                    last: state.session.last.as_ref(),
                     selected_release,
                     seconds,
-                    next,
+                    next: state.next,
                     calibrating,
                     cancel: &cancel,
                 }
                 .observe();
                 tokio::pin!(operation);
-                let deadline = fallback_deadline(fallback_since, next, cfg.fallback.after_seconds);
+                let deadline = fallback_deadline(
+                    state.miss.fallback_since,
+                    state.next,
+                    cfg.fallback.after_seconds,
+                );
                 loop {
                     let timed_fallback = mode != Mode::Off
                         && !calibrating
                         && cfg.fallback.enabled
-                        && !display_fallback
-                        && !runout_shown
-                        && !predicted.as_ref().is_some_and(|p| p.visible);
+                        && !state.display_fallback
+                        && !state.miss.runout_shown
+                        && !state
+                            .prediction
+                            .predicted
+                            .as_ref()
+                            .is_some_and(|p| p.visible);
                     tokio::select! {
                         biased;
                         _ = cancel.cancelled() => break EngineEvent::Stop,
                         command = commands.recv() => break EngineEvent::Command(command),
                         _ = config_rx.changed() => break EngineEvent::ConfigChanged,
                         _ = calibration_rx.changed() => break EngineEvent::CalibrationChanged,
-                        _ = tokio::time::sleep_until(selection_deadline.unwrap_or(next)), if selection_deadline.is_some() => {
+                        _ = tokio::time::sleep_until(selection_deadline.unwrap_or(state.next)), if selection_deadline.is_some() => {
                             break EngineEvent::RecordSelectionExpired;
                         }
                         result = analysis_rx.wait_for(|x| (sleep_allowed && x.power_off_for(&cfg.behavior))
-                            || (runout_shown && x.state != AudioState::Runout)), if sleep_allowed || runout_shown => {
+                            || (state.miss.runout_shown && x.state != AudioState::Runout)), if sleep_allowed || state.miss.runout_shown => {
                             match result {
                                 Ok(state) if sleep_allowed && state.power_off_for(&cfg.behavior) => break EngineEvent::PowerOff,
                                 Ok(_) => {
-                                    runout_shown = false;
-                                    last_generation = None;
-                                    failures = 0;
-                                    first_failed_capture = None;
+                                    state.miss.runout_shown = false;
+                                    state.session.last_generation = None;
+                                    state.miss.failures = 0;
+                                    state.miss.first_failed_capture = None;
                                     self.clear_side_flip(&s);
                                 }
                                 Err(_) => break EngineEvent::Stop,
@@ -487,7 +372,7 @@ impl Engine {
                         result = &mut operation => break EngineEvent::Observation(Box::new(result)),
                         _ = tokio::time::sleep_until(deadline), if timed_fallback => {
                             s.display.show(Content::Fallback(false));
-                            display_fallback = true;
+                            state.display_fallback = true;
                             let mut v = self.status.borrow().clone();
                             v["is_playing"] = json!(false);
                             v["updated_at"] = json!(chrono::Utc::now().timestamp_millis());
@@ -506,39 +391,39 @@ impl Engine {
                 EngineEvent::Stop => break,
                 EngineEvent::RecordSelectionExpired => self.forget_record(),
                 EngineEvent::ConfigChanged => {
-                    wake.above = 0.;
-                    wake.below = 0.;
+                    state.wake.above = 0.;
+                    state.wake.below = 0.;
                     // Re-evaluate wake enable/device settings immediately.
                     let updated = s.config.get();
                     if !updated.discogs.enabled {
                         self.forget_record();
                     }
-                    if runout_shown
+                    if state.miss.runout_shown
                         && (!updated.behavior.runout_enabled
                             || !updated.discogs.enabled
                             || !updated.fallback.side_flip_enabled)
                     {
-                        runout_shown = false;
+                        state.miss.runout_shown = false;
                         self.clear_side_flip(&s);
                     }
-                    next = tokio::time::Instant::now();
+                    state.next = tokio::time::Instant::now();
                 }
                 EngineEvent::CalibrationChanged => {
-                    first_failed_capture = None;
-                    fallback_since = None;
-                    last_generation = None;
-                    if runout_shown {
-                        runout_shown = false;
+                    state.miss.first_failed_capture = None;
+                    state.miss.fallback_since = None;
+                    state.session.last_generation = None;
+                    if state.miss.runout_shown {
+                        state.miss.runout_shown = false;
                         self.clear_side_flip(&s);
                     }
-                    anchor = None;
-                    predicted = None;
-                    recent_predictions.clear();
-                    wake = Wake {
+                    state.prediction.anchor = None;
+                    state.prediction.predicted = None;
+                    state.prediction.recent_predictions.clear();
+                    state.wake = Wake {
                         armed: true,
                         ..Default::default()
                     };
-                    next = tokio::time::Instant::now();
+                    state.next = tokio::time::Instant::now();
                 }
                 EngineEvent::PowerOff => {
                     s.db.log(
@@ -550,25 +435,14 @@ impl Engine {
                         // Avoid an immediate retry loop if the status DB is unavailable.
                         tokio::time::sleep(Duration::from_secs(1)).await;
                     } else {
-                        wake = Wake {
+                        state.wake = Wake {
                             armed: true,
                             ..Default::default()
                         };
-                        confirmation = Confirmation::default();
-                        resume = None;
-                        last = None;
-                        last_generation = None;
-                        anchor = None;
-                        predicted = None;
-                        recent_predictions.clear();
-                        runout_shown = false;
-                        failures = 0;
-                        first_failed_capture = None;
-                        fallback_since = None;
-                        manual = false;
-                        display_fallback = true;
+                        state.reset_session(None);
+                        state.manual = false;
                     }
-                    next = tokio::time::Instant::now();
+                    state.next = tokio::time::Instant::now();
                 }
                 EngineEvent::Command(command) => {
                     let Some(command) = command else { break };
@@ -609,7 +483,7 @@ impl Engine {
                             changed = target != mode;
                             let result = self.start_record(id, &s).await;
                             if result.is_ok() {
-                                next = tokio::time::Instant::now();
+                                state.next = tokio::time::Instant::now();
                             }
                             result
                         }
@@ -619,7 +493,7 @@ impl Engine {
                         }
                     };
                     if result.is_ok() && changed {
-                        resume = match PlaybackResume::from_db(&s.db, target) {
+                        let resume = match PlaybackResume::from_db(&s.db, target) {
                             Ok(guard) => guard,
                             Err(e) => {
                                 s.db.log(
@@ -629,72 +503,19 @@ impl Engine {
                                 None
                             }
                         };
-                        confirmation = Confirmation::default();
-                        last = None;
-                        last_generation = None;
-                        anchor = None;
-                        predicted = None;
-                        recent_predictions.clear();
-                        runout_shown = false;
-                        failures = 0;
-                        first_failed_capture = None;
-                        fallback_since = None;
-                        manual = target == Mode::Vinyl;
-                        display_fallback = true;
-                        spotify_previous = None;
-                        unavailable = 0;
-                        audio_warning_last_logged = None;
-                        wake = Wake::default();
-                        next = tokio::time::Instant::now() + Duration::from_millis(50);
+                        state.reset_session(resume);
+                        state.manual = target == Mode::Vinyl;
+                        state.retry = Default::default();
+                        state.wake = Wake::default();
+                        state.next = tokio::time::Instant::now() + Duration::from_millis(50);
                     }
                     let _ = command.reply.send(result);
                 }
                 EngineEvent::Observation(result) => {
-                    let state = observation::LoopState {
-                        confirmation,
-                        resume,
-                        last,
-                        last_generation,
-                        failures,
-                        first_failed_capture,
-                        fallback_since,
-                        duration_resolver,
-                        wake,
-                        manual,
-                        anchor,
-                        predicted,
-                        recent_predictions,
-                        runout_shown,
-                        display_fallback,
-                        next,
-                        spotify_previous,
-                        unavailable,
-                        audio_warning_last_logged,
-                    };
-                    observation::LoopState {
-                        confirmation,
-                        resume,
-                        last,
-                        last_generation,
-                        failures,
-                        first_failed_capture,
-                        fallback_since,
-                        duration_resolver,
-                        wake,
-                        manual,
-                        anchor,
-                        predicted,
-                        recent_predictions,
-                        runout_shown,
-                        display_fallback,
-                        next,
-                        spotify_previous,
-                        unavailable,
-                        audio_warning_last_logged,
-                    } = self
+                    state
                         .handle_observation(
-                            state,
                             observation::ObservationContext {
+                                engine: self.as_ref(),
                                 mode,
                                 cfg: &cfg,
                                 services: &s,

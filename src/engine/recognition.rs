@@ -49,19 +49,19 @@ impl Capture<'_> {
         }
         tokio::time::sleep_until(next).await;
         if mode == Mode::Spotify {
-            return Ok::<_, anyhow::Error>((s.spotify.current().await?, None, None));
+            return Ok(Observation::Spotify(s.spotify.current().await?));
         };
         if mode == Mode::Off
             && (!cfg.behavior.vinyl_auto_wake_enabled || !cfg!(target_os = "linux"))
         {
             cancel.cancelled().await;
-            return Ok((None, None, None));
+            return Ok(Observation::Inactive);
         }
         if mode == Mode::Off {
-            return Ok((None, Some(audio_service.level(&cfg.audio).await?), None));
+            return Ok(Observation::Level(audio_service.level(&cfg.audio).await?));
         }
         let capture_started = Instant::now();
-        let (mut track, level, captured_seconds) = match cfg.audio.recognition_mode {
+        let (mut track, _level, captured_seconds) = match cfg.audio.recognition_mode {
             RecognitionMode::Sampling => {
                 let (samples, level) = audio_service
                     .capture(&cfg.audio, seconds, cfg.debug.wav_path.clone())
@@ -115,14 +115,13 @@ impl Capture<'_> {
                 s.db.log("WARNING", &format!("Metadata enrichment unavailable: {e}"));
             }
         }
-        Ok((
+        Ok(Observation::Vinyl {
             track,
-            Some(level),
-            Some(CaptureTiming {
+            timing: CaptureTiming {
                 started: capture_started,
                 seconds: captured_seconds,
-            }),
-        ))
+            },
+        })
     }
 }
 

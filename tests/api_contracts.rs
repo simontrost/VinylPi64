@@ -367,6 +367,28 @@ async fn stats_filters() {
     assert_eq!(s["top_songs"][0]["title"], "Track two");
     assert_eq!(combined["top_songs"].as_array().unwrap().len(), 2);
     let (_, events) = get(&server, "/api/stats/events?scope=combined").await;
+    let current_year = chrono::Datelike::year(&chrono::Local::now());
+    assert_eq!(events["legacy_year"], current_year);
+    let (_, years) = get(&server, "/api/stats/years").await;
+    assert!(
+        years["years"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(current_year))
+    );
+    server
+        .db
+        .with(|c| {
+            c.execute(
+                "UPDATE meta SET value='2019' WHERE key='annual_seed_vinyl_v1'",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let (_, legacy) = get(&server, "/api/stats/events?scope=vinyl").await;
+    assert_eq!(legacy["legacy_year"], 2019);
+    assert!(legacy["note"].as_str().unwrap().contains("2019"));
     assert!(events["events"].as_array().unwrap().len() >= 2);
     assert_eq!(
         get(&server, "/api/stats?year=2000").await.1["top_songs"],

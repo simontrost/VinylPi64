@@ -26,7 +26,13 @@ pub(super) async fn page(State(app): State<Arc<App>>, request: Request) -> ApiRe
         .templates
         .get_template(&format!("pages/{name}.html"))
         .map_err(anyhow::Error::from)?;
-    let html=template.render(minijinja::context!(active_page=>name,version_info=>json!({"display":format!("v{}",env!("CARGO_PKG_VERSION"))}))).map_err(anyhow::Error::from)?;
+    let html = template
+        .render(minijinja::context!(
+            active_page => name,
+            current_year => chrono::Datelike::year(&chrono::Local::now()),
+            version_info => json!({"display":format!("v{}",env!("CARGO_PKG_VERSION"))}),
+        ))
+        .map_err(anyhow::Error::from)?;
     Ok(Html(html).into_response())
 }
 pub(super) async fn events(State(app): State<Arc<App>>) -> Response {

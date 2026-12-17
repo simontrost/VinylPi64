@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS runtime_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp REAL NOT NULL,
+    level TEXT NOT NULL, logger TEXT NOT NULL, message TEXT NOT NULL, details TEXT
+);
+CREATE TABLE IF NOT EXISTS rust_cache (
+    key TEXT PRIMARY KEY, payload TEXT NOT NULL, expires INTEGER NOT NULL
+);
