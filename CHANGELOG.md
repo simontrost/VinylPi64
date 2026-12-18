@@ -2,7 +2,25 @@
 
 ### Documentation
 
+- Refresh README to reflect current features and deployment workflow
+## [0.6.9] - 2026-12-17
+
+### Refactoring
+
+- Modularize recognition engine, improve type safety and introduce versioned database migrations
+
+### Maintenance
+
+- Bump version to 0.6.9
+## [0.6.8] - 2026-12-15
+
+### Documentation
+
 - Update RADME with living covers
+
+### Maintenance
+
+- Update version to 0.6.8
 ## [0.6.7] - 2026-12-15
 
 ### Features
