@@ -171,7 +171,11 @@ mod tests {
         let mut state = LoopState::default();
         state.miss.failures = 3;
         state.miss.first_failed_capture = Some(Instant::now() - Duration::from_secs(20));
-        assert!(state.miss.runout_active(&cfg, AudioState::Runout, Some("B")));
+        assert!(
+            state
+                .miss
+                .runout_active(&cfg, AudioState::Runout, Some("B"))
+        );
         state.miss.runout_shown = true;
         state.miss.first_failed_capture = None;
         for audio in [
