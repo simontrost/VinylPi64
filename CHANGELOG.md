@@ -1,8 +1,27 @@
 ## [unreleased]
 
+### Features
+
+- Updated record collection
+- Record crates
+- Value of records and collection
+- Barcode scanner
+- Update discogs collection through barcode scans
+- Slide record back in sleeve to close window
+
+### Bug Fixes
+
+- Listening statistics color
+- Show/list whitespace
+## [0.6.10] - 2026-12-18
+
 ### Documentation
 
 - Refresh README to reflect current features and deployment workflow
+
+### Maintenance
+
+- Bump version to 0.6.10
 ## [0.6.9] - 2026-12-17
 
 ### Refactoring
