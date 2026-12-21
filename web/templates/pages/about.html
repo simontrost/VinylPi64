@@ -3,11 +3,11 @@
 {% block title %}About – VinylPi64{% endblock %}
 
 {% block page_styles %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/about.css') }}?v=20261130-web-update">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/about.css') }}?v=20261221-notes">
 {% endblock %}
 
 {% block page_scripts %}
-    <script src="{{ url_for('static', filename='js/pages/about.js') }}?v=20261130-web-update" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/about.js') }}?v=20261221-notes" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -37,6 +37,11 @@
                         <button type="button" class="btn-primary about-update-button" id="aboutUpdateOpen" hidden>Update</button>
                     </div>
                 </div>
+                <details id="aboutReleaseNotes" hidden>
+                    <summary>What’s new</summary>
+                    <div id="aboutReleaseContent"></div>
+                    <a class="about-link" id="aboutReleaseLink" target="_blank" rel="noopener noreferrer">GitHub Release ↗</a>
+                </details>
                 <form id="aboutUpdateForm" class="about-update-form" hidden>
                     <label for="aboutUpdateToken">Update token</label>
                     <div class="about-update-input-row">

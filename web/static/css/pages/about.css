@@ -4,6 +4,25 @@
     margin: 0 auto;
 }
 
+.about-grid + .about-compact-card { margin-top: 18px; }
+
+#aboutReleaseNotes {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    font-size: 13px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+#aboutReleaseNotes summary { cursor: pointer; color: var(--text); font-weight: 650; }
+#aboutReleaseNotes summary::marker { color: var(--yellow); }
+#aboutReleaseContent { max-height: 42dvh; overflow-y: auto; margin-block: 8px; }
+#aboutReleaseContent h3 { font-size: 14px; margin: 12px 0 4px; }
+#aboutReleaseContent > :first-child { margin-top: 0; }
+#aboutReleaseContent ul { list-style: disc; padding-left: 20px; margin: 0; }
+#aboutReleaseContent li, #aboutReleaseContent p { margin: 3px 0; color: var(--muted); }
+#aboutReleaseContent li::marker { color: var(--yellow); }
+
 .about-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

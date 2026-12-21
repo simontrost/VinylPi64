@@ -165,8 +165,13 @@ pub(crate) async fn status(app: &App) -> Result<Value> {
     let version = if response.status() == reqwest::StatusCode::NOT_FOUND {
         None
     } else {
-        let release: Value = serde_json::from_slice(&net::bytes(response, 2 * 1024 * 1024).await?)?;
-        release_version(&release, commit)
+        let mut release: Value =
+            serde_json::from_slice(&net::bytes(response, 2 * 1024 * 1024).await?)?;
+        let version = release_version(&release, commit);
+        if version.is_some() && release["body"].is_string() {
+            result["release_notes"] = release["body"].take();
+        }
+        version
     };
     if let Some(version) = version {
         result["state"] = json!("available");

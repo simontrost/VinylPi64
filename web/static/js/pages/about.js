@@ -11,6 +11,41 @@
     const token = el('aboutUpdateToken');
     const install = el('aboutUpdateInstall');
     const cancel = el('aboutUpdateCancel');
+    const notes = el('aboutReleaseNotes');
+    const content = el('aboutReleaseContent');
+
+    // Render the headings and lists produced by git-cliff as plain DOM text.
+    function showNotes(version, body) {
+        content.replaceChildren();
+        let list = null;
+        const lines = typeof body === 'string' ? body.split(/\r?\n/) : [];
+        for (const raw of lines) {
+            const line = raw.trim();
+            if (/^Tested ARM64 commit:/i.test(line)) break;
+            if (!line || line === '---' || /^##?\s+\[?v?\d+\.\d+\.\d+/.test(line)) continue;
+            const heading = /^#{1,6}\s+(.+)/.exec(line);
+            const item = /^[-*+]\s+(.+)/.exec(line);
+            const text = (heading?.[1] || item?.[1] || line)
+                .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g, '$1')
+                .replace(/\*\*|\x60/g, '').replace(/^\*(\([^)]+\))\*/, '$1');
+            const node = document.createElement(heading ? 'h3' : item ? 'li' : 'p');
+            node.textContent = text;
+            if (item) {
+                if (!list) {
+                    list = document.createElement('ul');
+                    content.append(list);
+                }
+                list.append(node);
+            } else {
+                list = null;
+                content.append(node);
+            }
+        }
+        if (!content.childElementCount) return;
+        el('aboutReleaseLink').href = 'https://github.com/simontrost/VinylPi64/releases/tag/v' + encodeURIComponent(version);
+        notes.hidden = false;
+    }
+
     let target = null;
     let polling = false;
     let checking = false;
@@ -44,6 +79,8 @@
         cancel.disabled = false;
     }
     function resetControls() {
+        notes.open = false;
+        notes.hidden = true;
         check.disabled = false;
         open.hidden = true;
         target = null;
@@ -66,6 +103,7 @@
                 show('build_pending', 'Build pending', 'A newer master commit exists. Its tested ARM64 build is not published yet.');
             } else if (result.state === 'available') {
                 target = result.target_commit;
+                showNotes(result.target_version, result.release_notes);
                 const sameVersion = result.target_version === result.installed_version;
                 const message = sameVersion
                     ? `A newer build of v${result.target_version} is ready.`
