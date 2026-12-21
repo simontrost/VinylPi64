@@ -31,19 +31,18 @@ function renderStatus(status) {
     document.dispatchEvent(new CustomEvent("vinylpi:visible-status", {
         detail: { mode: status.source || "off" },
     }));
-    const nextTrackKey = getTrackKey({
-        artist: status.artist,
-        title: status.title,
-        track_id: status.track_id,
-        source: status.source || "vinyl",
-    });
+    const nextTrackKey = getTrackKey(status);
     const trackChanged = Boolean(currentTrackKey && nextTrackKey && currentTrackKey !== nextTrackKey);
 
     if (trackChanged) resetTrackDependentUI();
 
+    const continuing = Boolean(nextTrackKey && nextTrackKey === currentTrackKey);
+    if (continuing && isActiveVinyl(status) && !(status.duration_ms > 0) && CURRENT_TRACK.durationMs > 0) {
+        status = { ...status, duration_ms: CURRENT_TRACK.durationMs };
+    }
     updateCurrentTrack(status);
     currentTrackKey = getTrackKey();
-    updatePlayback(status);
+    updatePlayback(status, continuing);
     renderRecordHint(status);
     renderSpotifyAlbumLink();
     renderDiscogsAlbumLink();
@@ -186,12 +185,18 @@ async function respondToHint(accept) {
 document.getElementById("selected-record-clear")?.addEventListener("click", () => respondToHint(false));
 document.getElementById("selected-record-accept")?.addEventListener("click", () => respondToHint(true));
 
+// A live event supersedes any older HTTP snapshot still in flight.
+let statusRevision = 0;
+let appliedRevision = 0;
 async function loadStatus() {
+    const revision = ++statusRevision;
     try {
         const response = await fetch("/api/status", { cache: "no-store" });
         if (!response.ok) throw new Error(`Status request failed: ${response.status}`);
 
         const status = await response.json();
+        if (revision <= appliedRevision) return;
+        appliedRevision = revision;
         if (!status || status.status === null) {
             renderEmptyStatus();
             return;
@@ -200,7 +205,8 @@ async function loadStatus() {
         renderStatus(status);
     } catch (error) {
         console.error(error);
-        renderEmptyStatus("Error loading track status");
+        // Network errors do not establish that playback stopped.
+        if (!currentTrackKey && revision === statusRevision) renderEmptyStatus("Error loading track status");
     }
 }
 
@@ -277,6 +283,7 @@ function connectStatusEvents() {
     statusEventSource.addEventListener("status", (event) => {
         try {
             const status = JSON.parse(event.data);
+            appliedRevision = ++statusRevision;
             if (!status || status.status === null) {
                 renderEmptyStatus();
                 return;
@@ -292,6 +299,7 @@ function connectStatusEvents() {
 }
 
 function disconnectStatusEvents() {
+    appliedRevision = ++statusRevision;
     statusEventSource?.close();
     statusEventSource = null;
 }

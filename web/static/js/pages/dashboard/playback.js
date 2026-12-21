@@ -12,10 +12,15 @@ function playbackPosition(anchor, now = performance.now()) {
     return Math.min(anchor.duration, position);
 }
 
+function isActiveVinyl(status) {
+    return status.source === "vinyl" && status.recognition_source === "shazam"
+        && status.is_playing === true && !status.restored && !status.runout_detected
+        && !status.side_flip_prompt_active;
+}
+
 function makePlaybackAnchor(status, now = performance.now()) {
     const vinyl = status.source === "vinyl";
-    if (vinyl && (status.recognition_source !== "shazam" || status.is_playing !== true
-        || status.runout_detected || status.side_flip_prompt_active)) return null;
+    if (vinyl && !isActiveVinyl(status)) return null;
     const knownDuration = validPlaybackNumber(status.duration_ms) && status.duration_ms > 0;
     if ((!vinyl && status.source !== "spotify") || status.restored || (!vinyl && status.error)
         || !validPlaybackNumber(status.progress_ms)
@@ -48,12 +53,18 @@ function formatPlaybackTime(ms) {
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function updatePlayback(status) {
+function updatePlayback(status, continuing = false) {
     const progress = document.getElementById("song-playback-progress");
     const duration = document.getElementById("song-duration");
-    playbackAnchor = makePlaybackAnchor(status);
+    const next = makePlaybackAnchor(status);
+    // Keep the original time reference across incomplete matches, never across fallback.
+    if (next || !continuing || !isActiveVinyl(status)) {
+        playbackAnchor = next;
+    } else if (playbackAnchor && validPlaybackNumber(status.duration_ms) && status.duration_ms > 0) {
+        playbackAnchor.duration = status.duration_ms;
+    }
     const hasDuration = Boolean(status.artist && status.title && validPlaybackNumber(status.duration_ms) && status.duration_ms > 0);
-    const showProgress = Boolean(playbackAnchor && hasDuration);
+    const showProgress = Boolean(playbackAnchor && Number.isFinite(playbackAnchor.duration) && hasDuration);
     progress?.classList.toggle("hidden", !showProgress);
     const showDuration = status.source !== "off" && hasDuration && !showProgress;
     duration?.classList.toggle("hidden", !showDuration);

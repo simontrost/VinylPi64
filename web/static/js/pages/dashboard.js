@@ -64,10 +64,13 @@ function formatDuration(durationMs) {
 function getTrackKey(track = CURRENT_TRACK) {
     const trackId = String(track.trackId || track.track_id || "").trim();
     const source = track.source || "vinyl";
-    if (trackId) return `${source}:id:${trackId}`;
+    // Shazam can return different recording IDs for the same vinyl track.
+    if (source !== "vinyl" && trackId) return `${source}:id:${trackId}`;
 
     const artist = String(track.artist || "").trim().toLocaleLowerCase();
-    const title = String(track.title || "").trim().toLocaleLowerCase();
+    const original = source === "vinyl" && (track.shazamOriginalTitle || track.shazam_original_title);
+    const title = String(original || track.title || "").trim().toLocaleLowerCase();
+    if (!artist && !title && trackId) return `${source}:id:${trackId}`;
     return artist || title ? `${source}:text:${artist}|${title}` : "";
 }
 
@@ -105,6 +108,7 @@ function resetTrackDependentUI() {
 function updateCurrentTrack(status) {
     CURRENT_TRACK.artist = status.artist || "";
     CURRENT_TRACK.title = status.title || "";
+    CURRENT_TRACK.shazamOriginalTitle = status.shazam_original_title || "";
     CURRENT_TRACK.album = status.album || "";
     CURRENT_TRACK.genre = status.genre || "";
     CURRENT_TRACK.coverUrl = status.cover_url || "";
