@@ -116,49 +116,73 @@ impl LoopState {
         let ObservationContext {
             services: s, cfg, ..
         } = *ctx;
-        // A quiet groove alone is not evidence that the side ended.
-        // Require two independent unsuccessful captures after the last
-        // accepted match, and a known adjacent Discogs side.
-        let failed_seconds = self
-            .miss
-            .first_failed_capture
-            .map_or(0., |started| started.elapsed().as_secs_f64());
-        if runout_ready(
-            cfg,
-            snapshot.state,
-            self.miss.failures,
-            failed_seconds,
-            flip,
-        ) && let Some(side) = flip
+        if !self.miss.runout_active(cfg, snapshot.state, flip) {
+            return false;
+        }
+        if !self.miss.runout_shown
+            && let Some(side) = flip
         {
-            if !self.miss.runout_shown {
-                self.miss.runout_shown = true;
-                self.display_fallback = true;
-                self.prediction.anchor = None;
-                self.prediction.predicted = None;
-                self.prediction.recent_predictions.clear();
-                s.display.show(Content::SideFlip(side.to_owned()));
-                s.db.log(
-                    "INFO",
-                    &format!("Run-out groove confirmed; turn record to side {side}"),
-                );
-                let mut v = ctx.engine.status.borrow().clone();
-                v["is_playing"] = json!(false);
-                v["runout_detected"] = json!(true);
-                v["recognition_source"] = json!("unconfirmed");
-                v["side_flip_prompt_active"] = json!(true);
-                side_flip_fields(&mut v, self.session.last.as_ref(), side);
-                v["updated_at"] = json!(chrono::Utc::now().timestamp_millis());
-                ctx.engine.status.send_replace(v);
-            }
+            self.miss.runout_shown = true;
+            self.display_fallback = true;
+            self.prediction.anchor = None;
+            self.prediction.predicted = None;
+            self.prediction.recent_predictions.clear();
+            s.display.show(Content::SideFlip(side.to_owned()));
+            s.db.log(
+                "INFO",
+                &format!("Run-out groove confirmed; turn record to side {side}"),
+            );
+            let mut v = ctx.engine.status.borrow().clone();
+            v["is_playing"] = json!(false);
+            v["runout_detected"] = json!(true);
+            v["recognition_source"] = json!("unconfirmed");
+            v["side_flip_prompt_active"] = json!(true);
+            side_flip_fields(&mut v, self.session.last.as_ref(), side);
+            v["updated_at"] = json!(chrono::Utc::now().timestamp_millis());
+            ctx.engine.status.send_replace(v);
+        }
+        true
+    }
+}
+
+impl MissState {
+    fn runout_active(&self, cfg: &Config, state: AudioState, flip: Option<&str>) -> bool {
+        // Only entering the prompt needs fresh evidence. During a side change
+        // the needle can be up, generation can change and flip can be absent.
+        if self.runout_shown {
             return true;
         }
-        if self.miss.runout_shown {
-            self.miss.runout_shown = false;
-            self.session.last_generation = None;
-            ctx.engine.clear_side_flip(s);
-        }
+        let failed_seconds = self
+            .first_failed_capture
+            .map_or(0., |started| started.elapsed().as_secs_f64());
+        runout_ready(cfg, state, self.failures, failed_seconds, flip)
+    }
+}
 
-        false
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turn_prompt_survives_silence_and_no_matches_until_session_reset() {
+        let mut cfg = Config::default();
+        cfg.behavior.runout_enabled = true;
+        cfg.behavior.runout_confirm_seconds = 15.;
+        let mut state = LoopState::default();
+        state.miss.failures = 3;
+        state.miss.first_failed_capture = Some(Instant::now() - Duration::from_secs(20));
+        assert!(state.miss.runout_active(&cfg, AudioState::Runout, Some("B")));
+        state.miss.runout_shown = true;
+        state.miss.first_failed_capture = None;
+        for audio in [
+            AudioState::Quiet,
+            AudioState::Idle,
+            AudioState::Unknown,
+            AudioState::Music,
+        ] {
+            assert!(state.miss.runout_active(&cfg, audio, None));
+        }
+        state.reset_session(None);
+        assert!(!state.miss.runout_active(&cfg, AudioState::Idle, None));
     }
 }

@@ -1,3 +1,12 @@
+## [0.7.3] - 2026-12-21
+
+### Features
+
+- Show release notes
+
+### Bug Fixes
+
+- About page spacing
 ## [0.7.2] - 2026-12-21
 
 ### Features

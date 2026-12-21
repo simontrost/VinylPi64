@@ -8,9 +8,10 @@ mod tests;
 use playback::PlaybackResume;
 use standby::Wake;
 
+#[cfg(test)]
+use crate::audio::analysis::AudioState;
 use crate::{
     audio,
-    audio::analysis::AudioState,
     audio::service::AudioService,
     config::ConfigStore,
     db::Db,
@@ -372,17 +373,10 @@ impl Engine {
                         _ = tokio::time::sleep_until(selection_deadline.unwrap_or(state.next)), if selection_deadline.is_some() => {
                             break EngineEvent::RecordSelectionExpired;
                         }
-                        result = analysis_rx.wait_for(|x| (sleep_allowed && x.power_off_for(&cfg.behavior))
-                            || (state.miss.runout_shown && x.state != AudioState::Runout)), if sleep_allowed || state.miss.runout_shown => {
+                        // Lifting the stylus ends the groove signal, not the turn prompt.
+                        result = analysis_rx.wait_for(|x| x.power_off_for(&cfg.behavior)), if sleep_allowed => {
                             match result {
-                                Ok(state) if sleep_allowed && state.power_off_for(&cfg.behavior) => break EngineEvent::PowerOff,
-                                Ok(_) => {
-                                    state.miss.runout_shown = false;
-                                    state.session.last_generation = None;
-                                    state.miss.failures = 0;
-                                    state.miss.first_failed_capture = None;
-                                    self.clear_side_flip(&s);
-                                }
+                                Ok(_) => break EngineEvent::PowerOff,
                                 Err(_) => break EngineEvent::Stop,
                             }
                         }

@@ -13,10 +13,9 @@ impl LoopState {
             cfg,
             ..
         } = *ctx;
-        if self.miss.runout_shown || ctx.engine.status.borrow()["side_flip_prompt_active"] == true {
-            self.miss.runout_shown = false;
-            ctx.engine.clear_side_flip(s);
-        }
+        // publish_match replaces the complete status and displays the cover.
+        // Do not queue a normal fallback frame between the prompt and the track.
+        self.miss.runout_shown = false;
         let threshold = if mode == Mode::Spotify {
             1
         } else {
