@@ -1,3 +1,4 @@
+mod addition;
 mod collection;
 mod enrichment;
 mod matching;
@@ -35,6 +36,10 @@ impl Discogs {
         }
     }
     pub async fn get(&self, path: &str) -> Result<Value> {
+        self.send(reqwest::Method::GET, path).await
+    }
+
+    async fn send(&self, method: reqwest::Method, path: &str) -> Result<Value> {
         let token = std::env::var("DISCOGS_API_TOKEN").unwrap_or_default();
         ensure!(
             !token.trim().is_empty(),
@@ -45,7 +50,7 @@ impl Discogs {
         *last = tokio::time::Instant::now() + Duration::from_millis(1100);
         let r = self
             .client
-            .get(format!("https://api.discogs.com{path}"))
+            .request(method, format!("https://api.discogs.com{path}"))
             .header("Authorization", format!("Discogs token={token}"))
             .send()
             .await?;

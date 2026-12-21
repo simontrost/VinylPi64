@@ -131,7 +131,7 @@ impl Discogs {
         Ok(Some(pressing))
     }
 
-    async fn release_payload(&self, id: i64) -> Result<Value> {
+    pub(super) async fn release_payload(&self, id: i64) -> Result<Value> {
         let key = format!("discogs-release:{id}");
         if let Some(cached) = self.db.cache(&key)? {
             return Ok(cached);
@@ -244,24 +244,85 @@ impl Discogs {
                 Ok(())
             })?;
         }
-        self.db.with(|c|{let tx=c.transaction()?;tx.execute("DELETE FROM discogs_tracks",[])?;tx.execute("DELETE FROM discogs_releases",[])?;let mut total=0;
-            for (summary,detail) in releases.iter().zip(&details){let basic=&summary["basic_information"];let id=summary["id"].as_i64().context("Release id")?;let artist=artists(&detail["artists"]);let title=text(detail,"title");let cover=detail["images"][0]["uri"].as_str().or(basic["cover_image"].as_str());let format=basic["formats"].as_array().into_iter().flatten().filter_map(|f|f["name"].as_str()).collect::<Vec<_>>().join(", ");
-                tx.execute("INSERT INTO discogs_releases(release_id,instance_id,folder_id,title,artist,year,country,label,catalog_number,format_text,thumb_url,cover_url,date_added,details_loaded) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)",params![id,summary["instance_id"].as_i64(),summary["folder_id"].as_i64(),title,artist,detail["year"].as_i64(),detail["country"].as_str(),detail["labels"][0]["name"].as_str(),detail["labels"][0]["catno"].as_str(),format,basic["thumb"].as_str(),cover,summary["date_added"].as_str()])?;
-                let mut index=0;
-                for t in release_track_entries(detail) {
-                    index += 1;
-                    let position = effective_track_position(t).unwrap_or_default();
-                    let side = side_for_position(&position);
-                    let title = text(t, "title");
-                    let a = artists(&t["artists"]);
-                    let a = if a.is_empty() { artist.clone() } else { a };
-                    let duration = entry_duration_seconds(t);
-                    tx.execute("INSERT INTO discogs_tracks(release_id,track_index,position,side,title,artist,duration_seconds,normalized_title,normalized_artist) VALUES(?,?,?,?,?,?,?,?,?)",params![id,index,position,side,title,a,duration,normalized(&title),normalized(&a)])?;
-                    total += 1;
-                }
+        self.db.with(|c| {
+            let tx = c.transaction()?;
+            tx.execute("DELETE FROM discogs_tracks", [])?;
+            tx.execute("DELETE FROM discogs_releases", [])?;
+            let mut total = 0;
+            for (summary, detail) in releases.iter().zip(&details) {
+                total += insert_release(&tx, summary, detail)?;
             }
-            tx.execute("UPDATE discogs_sync_state SET username=?,status='ready',message='Collection synchronized',last_error=NULL,releases_count=?,tracks_count=?,failed_releases=0,last_synced_at=strftime('%s','now'),updated_at=strftime('%s','now') WHERE id=1",params![username,releases.len() as i64,total])?;tx.commit()?;Ok(())})
+            tx.execute("UPDATE discogs_sync_state SET username=?,status='ready',message='Collection synchronized',last_error=NULL,releases_count=?,tracks_count=?,failed_releases=0,last_synced_at=strftime('%s','now'),updated_at=strftime('%s','now') WHERE id=1",params![username,releases.len() as i64,total])?;
+            tx.commit()?;
+            Ok(())
+        })
     }
+}
+
+pub(super) fn insert_release(
+    tx: &rusqlite::Transaction<'_>,
+    summary: &Value,
+    detail: &Value,
+) -> Result<i64> {
+    let basic = &summary["basic_information"];
+    let id = summary["id"].as_i64().context("Release id")?;
+    let artist = artists(&detail["artists"]);
+    let title = text(detail, "title");
+    let cover = detail["images"][0]["uri"]
+        .as_str()
+        .or(basic["cover_image"].as_str());
+    let format = basic["formats"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f["name"].as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    tx.execute(
+        "INSERT INTO discogs_releases(release_id,instance_id,folder_id,title,artist,year,country,label,catalog_number,format_text,thumb_url,cover_url,date_added,details_loaded)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
+        params![
+            id,
+            summary["instance_id"].as_i64(),
+            summary["folder_id"].as_i64(),
+            title,
+            artist,
+            detail["year"].as_i64(),
+            detail["country"].as_str(),
+            detail["labels"][0]["name"].as_str(),
+            detail["labels"][0]["catno"].as_str(),
+            format,
+            basic["thumb"].as_str(),
+            cover,
+            summary["date_added"].as_str(),
+        ],
+    )?;
+    let mut index = 0_i64;
+    for t in release_track_entries(detail) {
+        index += 1;
+        let position = effective_track_position(t).unwrap_or_default();
+        let side = side_for_position(&position);
+        let title = text(t, "title");
+        let a = artists(&t["artists"]);
+        let a = if a.is_empty() { artist.clone() } else { a };
+        let duration = entry_duration_seconds(t);
+        tx.execute(
+            "INSERT INTO discogs_tracks(release_id,track_index,position,side,title,artist,duration_seconds,normalized_title,normalized_artist)
+             VALUES(?,?,?,?,?,?,?,?,?)",
+            params![
+                id,
+                index,
+                position,
+                side,
+                title,
+                a,
+                duration,
+                normalized(&title),
+                normalized(&a),
+            ],
+        )?;
+    }
+    Ok(index)
 }
 
 fn present_text(value: &Value) -> Option<&str> {

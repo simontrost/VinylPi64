@@ -841,6 +841,64 @@
             controls.forEach(control => control.disabled = false);
         }
     });
+    const vinyl = dialog.querySelector(".detail-disc");
+    let push = null;
+    let settling = null;
+
+    function resetDisc() {
+        push = null;
+        settling?.cancel();
+        settling = null;
+        vinyl.style.transform = "";
+        vinyl.style.animation = "";
+        vinyl.style.cursor = "";
+    }
+    function pushTransform(amount) {
+        return `translateX(${-73 * amount}%) rotate(${-85 * amount}deg)`;
+    }
+    vinyl.addEventListener("pointerdown", event => {
+        if (!event.isPrimary || event.button !== 0 || push || settling || pendingSave) return;
+        const width = vinyl.offsetWidth;
+        if (!width) return;
+        push = { id: event.pointerId, x: event.clientX, y: event.clientY, travel: width * .73, amount: 0 };
+        vinyl.setPointerCapture(event.pointerId);
+    });
+    vinyl.addEventListener("pointermove", event => {
+        if (push?.id !== event.pointerId) return;
+        const dx = push.x - event.clientX;
+        const dy = Math.abs(event.clientY - push.y);
+        if (!push.started) {
+            if (Math.max(Math.abs(dx), dy) < 6) return;
+            if (dx <= dy) { push = null; return; }
+            push.started = true;
+            vinyl.style.animation = "none";
+            vinyl.style.cursor = "grabbing";
+        }
+        push.amount = Math.max(0, Math.min(1, dx / push.travel));
+        vinyl.style.transform = pushTransform(push.amount);
+    });
+    function finishPush(event) {
+        if (push?.id !== event.pointerId) return;
+        const drag = push;
+        push = null;
+        if (!drag.started) return;
+        vinyl.style.cursor = "";
+        const close = event.type === "pointerup" && drag.amount >= .55 && mayClose();
+        const from = vinyl.style.transform;
+        vinyl.style.transform = pushTransform(close ? 1 : 0);
+        const done = () => {
+            settling = null;
+            if (close && dialog.open) dialog.close();
+        };
+        if (reduceMotion.matches || !vinyl.animate) return done();
+        settling = vinyl.animate([{ transform: from }, { transform: vinyl.style.transform }], {
+            duration: 180, easing: "cubic-bezier(.2,.7,.25,1)"
+        });
+        settling.onfinish = done;
+    }
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+        vinyl.addEventListener(type, finishPush);
+    }
     function mayClose() {
         return !pendingSave && (personal.hidden || saveButton.hidden || confirm("Discard unsaved changes?"));
     }
@@ -951,6 +1009,7 @@
         }
     }
     dialog.addEventListener("close", () => {
+        resetDisc();
         detailRequest?.abort();
         if (candidates?.size === 1) clearDestination();
         else if (refreshCrates) {

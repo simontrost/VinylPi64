@@ -5,13 +5,13 @@
 
 {% block page_styles %}
     {% if live_covers %}<link rel="stylesheet" href="/static/css/pages/live_covers.css?v=5">{% endif %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/collection.css') }}?v=20261221-credit">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/collection.css') }}?v=20261221-return">
 {% endblock %}
 {% block page_scripts %}
     <script src="{{ url_for('static', filename='js/pages/random_record.js') }}?v=20261212-shelf" defer></script>
     <script src="/static/js/pages/barcode.js?v=1" defer></script>
-    <script src="/static/js/pages/collection_tools.js?v=4" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=20261221-credit" defer></script>
+    <script src="/static/js/pages/collection_tools.js?v=5" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=20261221-return" defer></script>
     {% if live_covers %}<script src="/static/js/pages/live_covers.js?v=6" defer></script>{% endif %}
 {% endblock %}
 
@@ -54,7 +54,8 @@
     </header>
     <div id="crate-strip" role="group" aria-label="Smart Crates"></div>
     <dialog class="collection-tool" id="scan-dialog" aria-label="Scan barcode">
-        <div class="tool-header"><h2>Scan barcode</h2><form method="dialog"><button class="record-shelf-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></form></div>
+        <div class="tool-header"><h2>Scan barcode</h2><form method="dialog"><button id="scan-close" class="record-shelf-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></form></div>
+        <div id="scan-lookup">
         <video id="scan-video" autoplay muted playsinline hidden></video>
         <div class="scan-options">
             <button type="button" id="scan-camera">Live camera</button>
@@ -68,6 +69,19 @@
         <p id="scan-message" role="status"></p>
         <div id="scan-results"></div>
         <a class="discogs-credit" id="scan-source" hidden href="https://www.discogs.com/mycollection" target="_blank" rel="noopener noreferrer">Data provided by Discogs.</a>
+        </div>
+        <form id="scan-picker" hidden>
+            <div class="scan-edition" id="scan-chosen"></div>
+            <a class="discogs-credit" id="scan-release" target="_blank" rel="noopener noreferrer">Data provided by Discogs.</a>
+            <label for="scan-folder">Discogs folder</label>
+            <select id="scan-folder" required disabled></select>
+            <p id="scan-feedback" role="status"></p>
+            <div class="scan-options">
+                <button id="scan-back" type="button">Back</button>
+                <button id="scan-add" type="submit" class="btn-primary" disabled>Add to collection</button>
+                <a id="scan-open-record" hidden>Open record</a>
+            </div>
+        </form>
     </dialog>
     <dialog class="collection-tool" id="value-dialog" aria-label="Collection value">
         <div class="tool-header"><h2>Collection value</h2><form method="dialog"><button class="record-shelf-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></form></div>

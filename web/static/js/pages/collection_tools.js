@@ -130,12 +130,131 @@ function createCollectionTools({ records, select, change, colored }) {
         video.hidden = true;
         camera.textContent = "Live camera";
     }
+    const picker = get("scan-picker");
+    const lookup = get("scan-lookup");
+    const addButton = get("scan-add");
+    const back = get("scan-back");
+    const folders = get("scan-folder");
+    const feedback = get("scan-feedback");
+    const close = get("scan-close");
+    let refreshAfterAdd = false;
+    let pending = false;
+    let choice = null;
+
+    function resultCard(row, hit, label) {
+        row.className = "scan-edition";
+        const cover = el("span", "");
+        const url = hit.thumb || hit.cover || hit.thumb_url || hit.cover_url;
+        if (/^https:\/\/(?:[\w-]+\.)*discogs\.com\//i.test(url)) {
+            const img = new Image();
+            img.alt = "";
+            img.loading = "lazy";
+            img.referrerPolicy = "no-referrer";
+            img.addEventListener("error", () => img.remove());
+            img.src = url;
+            cover.append(img);
+        }
+        const text = el("span", "");
+        const variant = hit.variant || hit.formats?.find(f => f.name === "Vinyl")?.text;
+        const meta = [hit.year, hit.country, hit.catalog || hit.catalog_number, variant].filter(Boolean);
+        text.append(el("strong", hit.artist ? hit.artist + " — " + hit.title : hit.title));
+        if (meta.length) text.append(el("small", meta.join(" · ")));
+        if (hit.format?.length) text.append(el("small", hit.format.join(" · ")));
+        if (label) text.append(el("em", label));
+        row.replaceChildren(cover, text);
+    }
     function localResult(r, label) {
-        const row = el("button", r.artist + " — " + r.title);
-        row.append(el("small", [label, r.year, r.country, r.catalog_number, r.variant].filter(Boolean).join(" · ")));
+        const row = el("button", "");
+        row.type = "button";
+        resultCard(row, r, label);
         row.addEventListener("click", () => { dialog.close(); select(r.release_id); });
         results.append(row);
     }
+    function resetPicker() {
+        choice = null;
+        lookup.hidden = false;
+        picker.hidden = true;
+        folders.replaceChildren();
+        addButton.disabled = true;
+    }
+    back.addEventListener("click", () => {
+        if (pending) return;
+        generation++;
+        resetPicker();
+    });
+    dialog.addEventListener("cancel", event => { if (pending) event.preventDefault(); });
+    async function preview(hit) {
+        const run = ++generation;
+        resetPicker();
+        picker.hidden = false;
+        lookup.hidden = true;
+        dialog.scrollTop = 0;
+        const card = get("scan-chosen");
+        resultCard(card, hit);
+        get("scan-release").href = "https://www.discogs.com/release/" + hit.id;
+        feedback.textContent = "Loading pressing…";
+        folders.disabled = true;
+        try {
+            const response = await fetch("/api/discogs/add/" + hit.id, {cache:"no-store"});
+            const data = await response.json();
+            if (run !== generation) return;
+            if (!response.ok || data.id !== hit.id || !data.username || !data.folders?.length) {
+                feedback.textContent = data.error || "Check your Discogs connection.";
+                return;
+            }
+            resultCard(card, {...hit, ...data, thumb: data.cover || hit.thumb});
+            for (const f of data.folders) {
+                if (Number.isSafeInteger(f.id) && f.id > 0) folders.append(new Option(f.name, f.id));
+            }
+            if (!folders.children.length) throw new Error();
+            if (data.folders.some(f => f.id === 1)) folders.value = "1";
+            folders.disabled = false;
+            feedback.textContent = "";
+            choice = data;
+            addButton.disabled = false;
+        } catch {
+            if (run === generation) feedback.textContent = "Could not load pressing or folders.";
+        }
+    }
+    picker.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (pending || !choice || addButton.disabled) return;
+        const folder = Number(folders.value);
+        if (!choice.folders.some(f => f.id === folder && folder > 0)) return;
+        pending = true;
+        back.disabled = close.disabled = folders.disabled = addButton.disabled = true;
+        feedback.textContent = "Checking collection…";
+        const unknown = "Check Discogs and sync before trying again.";
+        try {
+            const response = await fetch("/api/discogs/add/" + choice.id, {
+                method:"POST", headers:{"Content-Type":"application/json"},
+                body:JSON.stringify({folder_id:folder, username:choice.username})
+            });
+            const data = await response.json();
+            if (!response.ok) {
+                feedback.textContent = data.error || unknown;
+            } else if (data.state === "added" || data.state === "owned") {
+                const message = data.state === "owned" ? "Already in Discogs." : "Added to Discogs.";
+                if (!data.local) {
+                    feedback.textContent = message + " Run Sync collection in Settings.";
+                } else {
+                    feedback.textContent = message;
+                    get("scan-open-record").href = "/collection.html?release=" + choice.id;
+                    get("scan-open-record").hidden = false;
+                    // Re-read local records when leaving the confirmation.
+                    refreshAfterAdd = true;
+                    addButton.hidden = back.hidden = true;
+                }
+            } else feedback.textContent = unknown;
+        } catch {
+            feedback.textContent = unknown;
+        } finally {
+            pending = false;
+            close.disabled = false;
+            back.disabled = refreshAfterAdd;
+        }
+    });
+
     async function search(code) {
         stop();
         const run = generation;
@@ -177,19 +296,19 @@ function createCollectionTools({ records, select, change, colored }) {
                     seen.add(r.release_id);
                 }
             }
-            status.textContent = seen.size ? "In your collection · Compare pressings" : "No match in your synced collection";
+            status.textContent = seen.size ? "Compare pressings" : data.results.length ? "Select pressing" : "No matches";
             if (data.results.length) {
                 source.href = "https://www.discogs.com/search/?type=release&barcode=" + encodeURIComponent(barcode);
                 source.hidden = false;
             }
             for (const hit of data.results) {
                 if (!Number.isSafeInteger(hit.id) || seen.has(hit.id)) continue;
-                const link = el("a", hit.title + " ↗");
-                link.href = "https://www.discogs.com/release/" + hit.id;
-                link.target = "_blank";
-                link.rel = "noopener noreferrer";
-                link.append(el("small", [hit.year, hit.country, hit.catalog, ...(hit.format || [])].filter(Boolean).join(" · ")));
-                results.append(link);
+                const row = el("button", "");
+                row.type = "button";
+                resultCard(row, hit, owned.some(r => hit.master_id && r.master_id === hit.master_id)
+                    ? "Another edition in collection" : "");
+                row.addEventListener("click", () => preview(hit));
+                results.append(row);
             }
         } catch {
             if (run === generation) status.textContent = seen.size
@@ -203,10 +322,14 @@ function createCollectionTools({ records, select, change, colored }) {
         results.replaceChildren();
         get("scan-source").hidden = true;
         status.textContent = "";
+        resetPicker();
         input.value = "";
         dialog.showModal();
     });
-    dialog.addEventListener("close", stop);
+    dialog.addEventListener("close", () => {
+        stop();
+        if (refreshAfterAdd) location.reload();
+    });
     document.addEventListener("visibilitychange", () => { if (document.hidden && !video.hidden) stop(); });
     window.addEventListener("pagehide", stop);
     get("scan-form").addEventListener("submit", event => {

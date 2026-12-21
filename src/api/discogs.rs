@@ -242,6 +242,34 @@ pub(super) async fn record_value(State(app): State<Arc<App>>, Path(id): Path<i64
     ok(json!({"suggestions":suggestions}))
 }
 
+pub(super) async fn preview_add(State(app): State<Arc<App>>, Path(id): Path<i64>) -> ApiResult {
+    ensure_api(id > 0, "Invalid release")?;
+    let user = app.config.get().discogs.username;
+    ok(app.discogs.preview_add(&user, id).await.map_err(gateway)?)
+}
+
+#[derive(serde::Deserialize)]
+struct Addition {
+    folder_id: i64,
+    username: String,
+}
+
+pub(super) async fn add_release(
+    State(app): State<Arc<App>>,
+    Path(id): Path<i64>,
+    request: Request,
+) -> ApiResult {
+    let input: Addition = parse_body(request).await?;
+    ensure_api(id > 0 && input.folder_id > 0, "Invalid release or folder")?;
+    let user = app.config.get().discogs.username;
+    ensure_api(user == input.username, "Discogs account changed")?;
+    ok(app
+        .discogs
+        .add_release(&user, id, input.folder_id)
+        .await
+        .map_err(gateway)?)
+}
+
 pub(super) async fn barcode(State(app): State<Arc<App>>, Path(code): Path<String>) -> ApiResult {
     ensure_api(
         matches!(code.len(), 8 | 12 | 13) && code.bytes().all(|b| b.is_ascii_digit()),
@@ -256,6 +284,8 @@ pub(super) async fn barcode(State(app): State<Arc<App>>, Path(code): Path<String
             json!({
                 "id": r["id"], "title": r["title"], "year": r["year"],
                 "country": r["country"], "catalog": r["catno"],
+                "thumb": r["thumb"], "cover": r["cover_image"],
+                "formats": r["formats"],
                 "format": r["format"], "master_id": r["master_id"],
             })
         })

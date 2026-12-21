@@ -145,7 +145,12 @@ function renderRecordHint(status) {
     const state = document.getElementById("selected-record-state");
     const title = document.getElementById("selected-record-title");
     const source = document.getElementById("hint-source");
-    if (source) source.href = "https://www.discogs.com/release/" + encodeURIComponent(selected.release_id);
+    if (source) {
+        source.href = "https://www.discogs.com/release/" + encodeURIComponent(selected.release_id);
+        // The adjacent track block already links to this exact pressing.
+        source.hidden = status.source === "vinyl" && selected.release_id > 0
+            && status.discogs_release_id === selected.release_id;
+    }
     const stateLabel = matched ? "Selected pressing" : "Recognition hint";
     const titleLabel = [selected.title, selected.artist].filter(Boolean).join(" — ");
     if (state.textContent !== stateLabel) state.textContent = stateLabel;

@@ -91,6 +91,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/discogs/random", get(discogs::discogs_random))
         .route("/api/discogs/collection", get(discogs::discogs_collection))
         .route("/api/discogs/value", get(discogs::collection_value))
+        .route(
+            "/api/discogs/add/{id}",
+            get(discogs::preview_add).post(discogs::add_release),
+        )
         .route("/api/discogs/barcode/{code}", get(discogs::barcode))
         .route(
             "/api/discogs/releases/{id}/value",
