@@ -61,6 +61,8 @@ function renderDiscogsContext() {
     }
 
     if (!matched) return;
+    const releaseLink = document.getElementById("dashboard-release");
+    if (releaseLink) releaseLink.href = "/collection.html?release=" + encodeURIComponent(CURRENT_TRACK.discogsReleaseId);
     const savedTracklist = cachedAlbumTracklist(`vinyl:${CURRENT_TRACK.discogsReleaseId}`);
     if (savedTracklist) reconcileDiscogsTracklist(savedTracklist.tracks);
     renderDiscogsTrackStatus();

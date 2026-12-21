@@ -99,11 +99,16 @@ pub(super) async fn release_tracklist(
     ok(crate::prediction::resolved_tracklist(&app.discogs, &app.db, id).await?)
 }
 
-pub(super) async fn shelf_pressing(State(app): State<Arc<App>>, Path(id): Path<i64>) -> ApiResult {
+pub(super) async fn shelf_pressing(
+    State(app): State<Arc<App>>,
+    Path(id): Path<i64>,
+    Query(query): Query<HashMap<String, String>>,
+) -> ApiResult {
     ensure_api(id > 0, "Invalid release ID")?;
+    let expanded = query.get("details").is_some_and(|v| v == "1");
     let pressing = app
         .discogs
-        .shelf_pressing(id, app.config.get().discogs.enabled)
+        .shelf_pressing(id, app.config.get().discogs.enabled, expanded)
         .await?
         .ok_or_else(|| {
             ApiError(
@@ -114,11 +119,66 @@ pub(super) async fn shelf_pressing(State(app): State<Arc<App>>, Path(id): Path<i
     ok(pressing)
 }
 
-pub(super) async fn discogs_collection(State(app): State<Arc<App>>) -> ApiResult {
+#[derive(serde::Deserialize)]
+struct Personal {
+    rating: u8,
+    notes: String,
+    color: String,
+}
+
+pub(super) async fn save_personal(
+    State(app): State<Arc<App>>,
+    Path(id): Path<i64>,
+    request: Request,
+) -> ApiResult {
+    let input: Personal = parse_body(request).await?;
+    ensure_api(id > 0 && input.rating <= 5, "Invalid release or rating")?;
+    ensure_api(input.notes.chars().count() <= 2000, "Notes too long")?;
+    ensure_api(
+        input.color.is_empty()
+            || (input.color.len() == 7
+                && input.color.starts_with('#')
+                && input.color[1..].bytes().all(|b| b.is_ascii_hexdigit())),
+        "Invalid vinyl color",
+    )?;
+    let db = app.db.clone();
+    let changed = blocking(move || {
+        db.with(|c| {
+            Ok(c.execute(
+                "INSERT OR REPLACE INTO record_preferences(release_id,rating,notes,color)
+                 SELECT release_id,?,?,? FROM discogs_releases WHERE release_id=?",
+                rusqlite::params![input.rating, input.notes, input.color, id],
+            )?)
+        })
+    })
+    .await?;
+    ensure_api(changed == 1, "Release is not in this collection")?;
+    ok(json!({"ok":true}))
+}
+
+pub(super) async fn discogs_collection(
+    State(app): State<Arc<App>>,
+    Query(query): Query<HashMap<String, String>>,
+) -> ApiResult {
     let enabled = app.config.get().discogs.enabled;
     let discogs = app.discogs.clone();
-    let records = blocking(move || discogs.collection()).await?;
-    ok(json!({"ok":true,"enabled":enabled,"records":records}))
+    let (records, matches) = blocking(move || {
+        let mut matches = Vec::new();
+        if let Some(title) = query.get("track") {
+            let artist = query.get("artist").map_or("", String::as_str);
+            matches = discogs.db.query(
+                "SELECT DISTINCT t.release_id FROM discogs_tracks t
+                 WHERE t.normalized_title=?1 AND (?2='' OR t.normalized_artist=?2)",
+                [
+                    crate::discogs::normalized(title),
+                    crate::discogs::normalized(artist),
+                ],
+            )?;
+        }
+        Ok((discogs.collection()?, matches))
+    })
+    .await?;
+    ok(json!({"ok":true,"enabled":enabled,"records":records,"matches":matches}))
 }
 
 #[derive(serde::Deserialize)]

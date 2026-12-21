@@ -66,8 +66,9 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!cover.childNodes.length) cover.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
         const copy = document.createElement("div");
         copy.className = "recent-copy";
-        const title = document.createElement("strong");
+        const title = document.createElement("a");
         title.className = "recent-title";
+        collectionLink(title, item);
         title.textContent = item.title || "Unknown title";
         const subtitle = document.createElement("span");
         subtitle.className = "recent-subtitle";

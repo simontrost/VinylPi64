@@ -200,6 +200,41 @@ async fn record_shelf_pressing_uses_cached_release_and_falls_back_to_collection_
         })
     );
 
+    let personal = json!({"rating":5,"notes":"First copy","color":"#da1122"});
+    let url = "/api/discogs/releases/9/personal";
+    assert_eq!(post(&server, url, personal.clone()).await.0, StatusCode::OK);
+    let invalid = json!({"rating":6,"notes":"","color":""});
+    assert_eq!(post(&server, url, invalid).await.0, StatusCode::BAD_REQUEST);
+    let (status, full) = get(&server, "/api/discogs/releases/9/pressing?details=1").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(full["personal"], personal);
+    assert_eq!(full["listening"]["sessions"], 0);
+    let mut track = Track {
+        artist: "Alpha".into(),
+        title: "Test track".into(),
+        album: Some("Other title".into()),
+        ..Default::default()
+    };
+    track.extra.insert("discogs_release_id".into(), json!(9));
+    server.db.record_play(Mode::Vinyl, &track, true).unwrap();
+    let (_, played) = get(&server, "/api/discogs/releases/9/pressing?details=1").await;
+    assert_eq!(played["listening"]["pressing"]["sessions"], 1);
+    assert_eq!(played["listening"]["pressing"]["tracks"], 1);
+    let history = server.db.recent_plays("vinyl", 0, 10).unwrap();
+    assert_eq!(history["items"][0]["release_id"], 9);
+    for album in ["First record", "First record (Remastered)"] {
+        track.album = Some(album.into());
+        track.title = album.into();
+        track.extra.clear();
+        server.db.record_play(Mode::Vinyl, &track, true).unwrap();
+    }
+    let (_, merged) = get(&server, "/api/discogs/releases/9/pressing?details=1").await;
+    assert_eq!(merged["listening"]["sessions"], 2);
+    assert_eq!(merged["listening"]["tracks"], 2);
+    assert_eq!(merged["listening"]["pressing"]["sessions"], 1);
+    assert_eq!(full["tracklist"][0]["title"], "Not used on the sleeve");
+    assert_eq!(full["formats"][1]["text"], "Transparent Red");
+
     let (status, basic) = get(&server, "/api/discogs/releases/2/pressing").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(basic["year"], 1982);

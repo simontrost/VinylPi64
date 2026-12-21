@@ -10,11 +10,14 @@
     <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}" sizes="180x180">
     <link rel="manifest" href="{{ url_for('static', filename='site.webmanifest') }}">
     <meta name="theme-color" content="#151518">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}?v=20261123-sliderfix">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}?v=20261221-nav">
     {% block page_styles %}{% endblock %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/brand.css') }}?v=20261214-shelf">
     <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
-    <script src="{{ url_for('static', filename='js/logs_nav.js') }}?v=20261022-logs" defer></script>
+    <script src="{{ url_for('static', filename='js/logs_nav.js') }}?v=20261221-logs" defer></script>
+    {% if active_page == 'stats' or active_page == 'recent' or active_page == 'library' %}
+    <script src="/static/js/collection_links.js?v=1" defer></script>
+    {% endif %}
     {% block page_scripts %}{% endblock %}
 </head>
 <body>

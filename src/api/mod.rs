@@ -99,6 +99,10 @@ pub fn router(app: Arc<App>) -> Router {
             get(discogs::shelf_pressing),
         )
         .route(
+            "/api/discogs/releases/{id}/personal",
+            post(discogs::save_personal),
+        )
+        .route(
             "/api/discogs/releases/{id}/tracklist",
             get(discogs::release_tracklist),
         )

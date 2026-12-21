@@ -422,11 +422,11 @@ textarea:focus-visible {
         min-height: 72px;
     }
 
-    .nav a:nth-child(2) { order: 1; }
+    .nav a:nth-child(2) { order: 5; }
     .nav a:nth-child(3) { order: 2; }
     .nav a.nav-center { order: 3; }
     .nav a:nth-child(4) { order: 4; }
-    .nav a:nth-child(5) { order: 5; }
+    .nav a:nth-child(5) { order: 1; }
 
     .nav a {
         width: 100%;
@@ -1299,3 +1299,13 @@ body.profile-dialog-open { overflow: hidden; }
 .main-header > .header-logo-link { margin-left: auto; }
 .header-logo-link .header-logo { display:block; width:52px; height:52px; border-radius:14px; }
 @media(max-width:800px) { .header-logo-link .header-logo { width:42px; height:42px; border-radius:12px; } }
+
+/* Make each result a real link, including the surrounding row. */
+.collection-target { text-decoration: none; }
+.stats-item:has(.collection-target), .recent-item:has(.collection-target) { position: relative; }
+.stats-main.collection-target { display: block; }
+:is(.stats-main, .recent-title).collection-target::after { content: ""; position: absolute; inset: 0; z-index: 1; }
+.collection-target:focus-visible { outline: 2px solid var(--yellow); }
+@media (hover: hover) {
+    .collection-target:hover { text-decoration: underline; text-underline-offset: 3px; }
+}

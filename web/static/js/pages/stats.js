@@ -28,7 +28,7 @@ function createEmptyItem(message) {
     return item;
 }
 
-function createRankedItem(rank, title, subtitle, countText, metaText = "") {
+function createRankedItem(rank, title, subtitle, countText, metaText = "", record = null, albumOnly = false) {
     const item = document.createElement("li");
     item.className = "stats-item";
 
@@ -39,7 +39,8 @@ function createRankedItem(rank, title, subtitle, countText, metaText = "") {
     const text = document.createElement("div");
     text.className = "stats-text";
 
-    const main = document.createElement("div");
+    const main = document.createElement(record ? "a" : "div");
+    if (record) collectionLink(main, record, albumOnly);
     main.className = "stats-main";
     main.textContent = title || "Unknown";
     text.appendChild(main);
@@ -362,8 +363,9 @@ function renderAlbumCarousel(albums = []) {
     }
 
     items.forEach((album) => {
-        const slide = document.createElement("div");
+        const slide = document.createElement("a");
         slide.className = "album-slide";
+        collectionLink(slide, album, true);
 
         const image = document.createElement("img");
         image.src = album.cover_url;
@@ -435,6 +437,8 @@ function updateAlbumCarousel() {
 
         slide.classList.toggle("active", offset === 0);
         slide.classList.toggle("side", offset !== 0);
+        slide.tabIndex = distance > 3 ? -1 : 0;
+        slide.style.pointerEvents = distance > 3 ? "none" : "auto";
         slide.style.zIndex = String(100 - distance);
         slide.style.opacity = String(opacity);
         slide.style.transform = `translate(-50%, -50%) translateX(${translateX}px) scale(${scale}) rotateY(${offset * -16}deg)`;

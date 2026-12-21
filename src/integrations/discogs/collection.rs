@@ -11,6 +11,8 @@ impl Discogs {
     pub(crate) fn collection(&self) -> Result<Vec<Value>> {
         self.db.query(
             "SELECT release_id,title,artist,COALESCE(folder_id,0) folder_id,
+                    year,country,label,catalog_number,format_text,date_added,thumb_url,
+                    (SELECT color FROM record_preferences p WHERE p.release_id=discogs_releases.release_id) vinyl_color,
                     COALESCE(NULLIF(cover_url,''),thumb_url) cover_url
              FROM discogs_releases
              ORDER BY artist COLLATE NOCASE,title COLLATE NOCASE,release_id",
@@ -18,11 +20,16 @@ impl Discogs {
         )
     }
 
-    pub(crate) async fn shelf_pressing(&self, id: i64, allow_fetch: bool) -> Result<Option<Value>> {
+    pub(crate) async fn shelf_pressing(
+        &self,
+        id: i64,
+        allow_fetch: bool,
+        expanded: bool,
+    ) -> Result<Option<Value>> {
         let Some(record) = self
             .db
             .query(
-                "SELECT r.year,r.country,r.label,r.catalog_number,r.format_text,c.payload
+                "SELECT r.artist,r.title,r.year,r.country,r.label,r.catalog_number,r.format_text,c.payload
                  FROM discogs_releases r
                  LEFT JOIN rust_cache c ON c.key='discogs-release:' || r.release_id
                  WHERE r.release_id=?",
@@ -62,7 +69,7 @@ impl Discogs {
         });
         let (medium, edition, variant) = format.map(pressing_format).unwrap_or_default();
 
-        Ok(Some(json!({
+        let mut pressing = json!({
             "year": year,
             "country": present_text(&record["country"]).or_else(|| present_text(&detail["country"])),
             "label": present_text(&record["label"]).or_else(|| present_text(&detail["labels"][0]["name"])),
@@ -73,7 +80,35 @@ impl Discogs {
             "variant": variant,
             "genre": first_text(&detail["genres"]),
             "style": first_text(&detail["styles"]),
-        })))
+        });
+        if expanded {
+            let db = self.db.clone();
+            let artist = record["artist"].as_str().unwrap_or_default().to_owned();
+            let title = record["title"].as_str().unwrap_or_default().to_owned();
+            let task = move || db.vinyl_listening(id, &artist, &title);
+            pressing["listening"] = tokio::task::spawn_blocking(task).await??;
+            pressing["personal"] = self
+                .db
+                .query(
+                    "SELECT rating,notes,color FROM record_preferences WHERE release_id=?",
+                    [id],
+                )?
+                .pop()
+                .unwrap_or_default();
+            let fields = ["genres", "styles", "formats", "released", "labels"];
+            pressing["tracklist"] = detail["tracklist"].clone();
+            for field in fields {
+                pressing[field] = detail[field].clone();
+            }
+            if pressing["tracklist"].as_array().is_none_or(Vec::is_empty) {
+                pressing["tracklist"] = json!(self.db.query(
+                    "SELECT position,title,artist,duration_seconds FROM discogs_tracks
+                     WHERE release_id=? ORDER BY track_index",
+                    [id],
+                )?);
+            }
+        }
+        Ok(Some(pressing))
     }
 
     async fn release_payload(&self, id: i64) -> Result<Value> {

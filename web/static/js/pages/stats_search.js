@@ -281,7 +281,12 @@ document.addEventListener("DOMContentLoaded", () => {
         type.className = "library-hit-kind";
         type.textContent = hit.kind;
         const title = document.createElement("strong");
-        title.textContent = hit.title;
+        if (hit.kind === "song" || hit.kind === "album") {
+            const link = document.createElement("a");
+            collectionLink(link, hit, hit.kind === "album");
+            link.textContent = hit.title;
+            title.append(link);
+        } else title.textContent = hit.title;
         copy.append(type, title);
         const description = hit.kind === "song"
             ? [hit.artist, hit.album].filter(Boolean).join(" · ")

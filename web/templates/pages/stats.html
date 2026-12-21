@@ -4,14 +4,14 @@
 
 {% block page_styles %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/components/vinyl-loader.css') }}?v=20261022">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/stats.css') }}?v=20261212-activity">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/stats.css') }}?v=20261221-links">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/spotify.css') }}?v=20261203-accounts1">
 {% endblock %}
 
 {% block page_scripts %}
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="{{ url_for('static', filename='js/pages/stats.js') }}?v=20261203-cover-caption" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/spotify_stats.js') }}?v=20261212-activity" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/stats.js') }}?v=20261221-links" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/spotify_stats.js') }}?v=20261221-links" defer></script>
 {% endblock %}
 
 {% block content %}

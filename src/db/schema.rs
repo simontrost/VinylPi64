@@ -2,7 +2,7 @@ use anyhow::{Context, Result, ensure};
 use chrono::{Datelike, Local};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
-const LATEST: u32 = 3;
+const LATEST: u32 = 4;
 
 pub(super) fn initialize_schema(connection: &mut Connection) -> Result<()> {
     migrate(connection, Local::now().year())
@@ -48,6 +48,7 @@ fn migrate(connection: &mut Connection, year: i32) -> Result<()> {
                 seed_totals(&tx, year)?;
             }
             3 => tx.execute_batch(include_str!("../../migrations/003_runtime.sql"))?,
+            4 => tx.execute_batch(include_str!("../../migrations/004_collection.sql"))?,
             _ => anyhow::bail!("Missing migration {step}"),
         }
         tx.execute(

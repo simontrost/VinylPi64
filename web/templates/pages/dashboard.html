@@ -9,14 +9,14 @@
 {% endblock %}
 
 {% block page_scripts %}
-    <script src="{{ url_for('static', filename='js/pages/dashboard/discogs.js') }}?v=20261211-album" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/dashboard/discogs.js') }}?v=20261221-links" defer></script>
     <script src="{{ url_for('static', filename='js/pages/dashboard/album_tracklist.js') }}?v=20261211-quiet" defer></script>
     <script src="{{ url_for('static', filename='js/pages/dashboard/status.js') }}?v=20261211-discogs-link" defer></script>
     <script src="{{ url_for('static', filename='js/pages/dashboard/playback.js') }}?v=20261212-hold" defer></script>
     <script src="{{ url_for('static', filename='js/pages/dashboard/lyrics.js') }}?v=20261212-lyrics3" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/dashboard/track_info.js') }}?v=20261211-shelf2" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/dashboard/track_info.js') }}?v=20261221-links" defer></script>
     <script src="{{ url_for('static', filename='js/pages/dashboard.js') }}?v=20261211-quiet" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/spotify_dashboard.js') }}?v=20261211-shelf2" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/spotify_dashboard.js') }}?v=20261221-links" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -31,11 +31,8 @@
                     <circle cx="12" cy="12" r="9"></circle><path d="M12 6v6l4 3"></path>
                 </svg>
             </a>
-            <a href="/collection.html" id="record-shelf-link" class="record-shelf-link" aria-label="Record Shelf" title="Record Shelf">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <rect x="3" y="3" width="18" height="18" rx="1.5"/>
-                    <path d="m6 6 3 12M9 6l3 12m3-12-2 12m5-12-2 12"/>
-                </svg>
+            <a href="/logs.html" class="record-shelf-link" style="position:relative" aria-label="Logs" title="Logs">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 3v-4a2 2 0 0 1-1-1.7V7.5a2 2 0 0 1 2-2z"></path><path d="M7.5 10h9M7.5 14h6"></path></svg><span class="logs-unread-badge" id="logsUnreadBadge" hidden aria-label="New warnings or errors"></span>
             </a>
             <a href="/about.html" class="header-logo-link" aria-label="About VinylPi64" title="About VinylPi64"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></a>
         </div>
@@ -135,7 +132,7 @@
 
                 <div id="discogs-context" class="discogs-context hidden">
                     <div class="discogs-context-head">
-                        <span class="discogs-collection-badge">In your collection</span>
+                        <a id="dashboard-release" class="discogs-collection-badge" href="/collection.html">In your collection ↗</a>
                         <span id="discogs-match-label" class="discogs-match-label"></span>
                     </div>
                     <div class="discogs-track-line">

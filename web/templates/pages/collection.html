@@ -1,22 +1,22 @@
 {% extends "layouts/base.html" %}
 
-{% block title %}Record Shelf · VinylPi64{% endblock %}
-{% block navigation %}{% endblock %}
+{% block title %}Collection · VinylPi64{% endblock %}
+
 
 {% block page_styles %}
     {% if live_covers %}<link rel="stylesheet" href="/static/css/pages/live_covers.css?v=5">{% endif %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/collection.css') }}?v=6">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/collection.css') }}?v=20261221-nav">
 {% endblock %}
 {% block page_scripts %}
     <script src="{{ url_for('static', filename='js/pages/random_record.js') }}?v=20261212-shelf" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=7" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=20261221-pull" defer></script>
     {% if live_covers %}<script src="/static/js/pages/live_covers.js?v=6" defer></script>{% endif %}
 {% endblock %}
 
 {% block content %}
 <main class="record-shelf">
     <header class="record-shelf-header">
-        <h1 class="pixel-title">Record Shelf</h1>
+        <h1 class="pixel-title">Collection</h1>
         <div class="record-shelf-filters">
             <label>
                 <span>Discogs folder</span>
@@ -26,6 +26,9 @@
                 <span>Order</span>
                 <select id="shelf-order" disabled>
                     <option value="alphabetical">Artist A–Z</option>
+                    <option value="album">Album A–Z</option>
+                    <option value="year">Newest release</option>
+                    <option value="added">Recently added</option>
                     <option value="shuffle">Shuffle</option>
                 </select>
             </label>
@@ -34,11 +37,65 @@
                 aria-label="Search records" title="Search records" aria-haspopup="dialog">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
         </button>
-        <a href="/" class="record-shelf-close" aria-label="Close Record Shelf" title="Back to dashboard">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-        </a>
+        <div class="view-switch" role="group" aria-label="Collection view">
+            <button type="button" id="list-view" aria-pressed="true">List</button>
+            <button type="button" id="show-view" aria-pressed="false">Show</button>
+        </div>
     </header>
-
+    <section id="collection-list" hidden aria-label="Records">
+        <div class="list-tools">
+            <input id="list-filter" type="search" placeholder="Artist, album, label or catalog no." aria-label="Filter records">
+            <span id="list-total" role="status"></span>
+        </div>
+        <button id="clear-match" type="button" hidden>Show all records</button>
+        <div id="list-items"></div>
+    </section>
+    <dialog id="record-detail" aria-labelledby="detail-title">
+        <div class="detail-top"><span>Collection</span>
+            <form method="dialog"><button class="record-shelf-close" aria-label="Close details" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></form>
+        </div>
+        <div class="detail-art" aria-hidden="true">
+            <div class="detail-disc"></div>
+            <div class="detail-sleeve"></div>
+        </div>
+        <div class="detail-heading">
+            <h2 id="detail-title"></h2>
+            <p id="detail-artist"></p>
+            <small id="detail-variant"></small>
+        </div>
+        <div class="detail-actions">
+            <button type="button" id="detail-play" class="btn-primary">Play record</button>
+            {% if live_covers %}<button type="button" id="detail-live">Living Cover</button>{% endif %}
+        </div>
+        <div id="detail-feedback" role="status"></div>
+        <div id="detail-listening" hidden></div>
+        <form id="personal-form" hidden>
+            <div class="personal-line">
+                <label for="personal-rating">My rating</label>
+                <select id="personal-rating">
+                    <option value="0">Not rated</option>
+                    <option value="1">★</option><option value="2">★★</option>
+                    <option value="3">★★★</option><option value="4">★★★★</option>
+                    <option value="5">★★★★★</option>
+                </select>
+            </div>
+            <details id="personal-more">
+                <summary>Notes &amp; vinyl color</summary>
+                <textarea id="personal-notes" maxlength="2000" rows="3" placeholder="Add a personal note…" aria-label="Personal notes"></textarea>
+                <div class="personal-line">
+                    <label for="personal-color">Vinyl color</label>
+                    <input type="color" id="personal-color">
+                    <button type="button" id="personal-reset">Auto</button>
+                </div>
+            </details>
+            <div class="personal-line">
+                <span id="personal-status" role="status"></span>
+                <button id="personal-save" type="submit" hidden>Save changes</button>
+            </div>
+        </form>
+        <div id="detail-info"></div>
+        <a id="detail-source" target="_blank" rel="noopener noreferrer">Data provided by Discogs.</a>
+    </dialog>
     <dialog id="shelf-search" aria-label="Search records">
         <form method="dialog">
             <input id="shelf-query" type="search" placeholder="Artist or album" aria-label="Artist or album" autocomplete="off" autofocus>
@@ -91,11 +148,11 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 12 7-12 7z"/></svg>
                     <span>Play record</span>
                 </button>
-                <button type="button" class="record-shelf-help" id="shelf-play-help"
-                        aria-label="About Play record" aria-controls="shelf-play-hint" aria-expanded="false">
+                <button type="button" class="record-shelf-help" id="shelf-details"
+                        aria-label="Record details" title="Record details" aria-haspopup="dialog" aria-controls="record-detail">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".7" fill="currentColor"/></svg>
                 </button>
-                <p id="shelf-play-hint" class="record-shelf-hint" role="tooltip">Put the record on your turntable. VinylPi64 will use this pressing as a recognition hint.</p>
+                <p id="shelf-play-hint" class="record-shelf-hint" role="tooltip">Put the record on your turntable. Tap Play or pull the cover up to help identify this pressing.</p>
             </div>
             <p id="shelf-position" class="record-shelf-position"></p>
         </div>

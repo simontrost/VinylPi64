@@ -74,9 +74,17 @@ impl Db {
                 tx.execute("INSERT INTO playback_events(source,event_type,occurred_at,song_key,artist,title,album,recognition_source,cover_url,spotify_account_id) VALUES(?,'play',?,?,?,?,?,?,?,?)",params![source,now,key,t.artist,t.title,t.album,if predicted { "predicted" } else if mode==Mode::Vinyl { "shazam" } else { "spotify" },t.cover_url,if mode==Mode::Spotify { t.extra.get("spotify_account_id").and_then(Value::as_str) } else { None }])?;
                 tx.last_insert_rowid()
             };
+            let release = t.extra.get("discogs_release_id").and_then(Value::as_i64);
+            let link = |id: i64| -> Result<()> {
+                if mode == Mode::Vinyl && let Some(release) = release.filter(|id| *id > 0) {
+                    tx.execute("INSERT OR REPLACE INTO vinyl_event_releases(event_id,release_id) VALUES(?,?)", params![id,release])?;
+                }
+                Ok(())
+            };
+            link(event_id)?;
             if (new_album || mode==Mode::Spotify) && let Some(a)=&t.album {
                 tx.execute("INSERT INTO yearly_albums(source,year,album,count) VALUES(?,?,?,1) ON CONFLICT(source,year,album) DO UPDATE SET count=count+1",params![source,year,a])?;
-                if mode==Mode::Vinyl{tx.execute("INSERT INTO playback_events(source,event_type,occurred_at,album,song_key) VALUES('vinyl','album_session',?,?,?)",params![now,a,key])?;}
+                if mode==Mode::Vinyl{tx.execute("INSERT INTO playback_events(source,event_type,occurred_at,album,song_key) VALUES('vinyl','album_session',?,?,?)",params![now,a,key])?;link(tx.last_insert_rowid())?;}
             }
             tx.commit()?;Ok((event_id, !already_counted))
         })
@@ -395,11 +403,12 @@ impl Db {
         let sql_limit = i64::try_from(limit + 1)?;
         let sql_offset = i64::try_from(offset)?;
         self.with(|c| {
-            let mut events = rows(c, "SELECT e.id,e.source,e.occurred_at,e.artist,e.title,e.album,
+            let mut events = rows(c, "SELECT e.id,e.source,e.occurred_at,e.artist,e.title,e.album,v.release_id,
                     COALESCE(e.recognition_source, CASE WHEN e.source='vinyl' THEN 'shazam' ELSE 'spotify' END) recognition_source,
                     e.event_type='play' counted_in_stats,
                     COALESCE(CASE WHEN e.source='vinyl' THEN s.cover_url ELSE sp.cover_url END,e.cover_url,'') cover_url
                 FROM playback_events e
+                LEFT JOIN vinyl_event_releases v ON v.event_id=e.id
                 LEFT JOIN songs s ON e.source='vinyl' AND e.song_key=s.song_key
                 LEFT JOIN spotify_songs sp ON e.source='spotify' AND e.song_key=sp.track_id
                 WHERE e.event_type IN ('play','prediction') AND (?='combined' OR e.source=?)

@@ -6,6 +6,35 @@ use rusqlite::params;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
+const ALBUM_ROWS: &str = r#"
+SELECT y.source, y.album name, SUM(y.count) count,
+    CASE WHEN y.source='vinyl' THEN
+        COALESCE(
+            (SELECT artist FROM album_covers WHERE lower(album)=lower(y.album) LIMIT 1),
+            (SELECT artist FROM songs WHERE lower(album)=lower(y.album) ORDER BY play_count DESC LIMIT 1),
+            (SELECT artist FROM yearly_plays WHERE source=y.source AND lower(album)=lower(y.album)
+             GROUP BY artist ORDER BY SUM(count) DESC LIMIT 1), '')
+    ELSE COALESCE(
+            (SELECT artist FROM spotify_album_totals WHERE lower(album)=lower(y.album) LIMIT 1),
+            (SELECT artist FROM spotify_songs WHERE lower(album)=lower(y.album) ORDER BY play_count DESC LIMIT 1),
+            (SELECT artist FROM yearly_plays WHERE source=y.source AND lower(album)=lower(y.album)
+             GROUP BY artist ORDER BY SUM(count) DESC LIMIT 1), '') END artist,
+    CASE WHEN y.source='vinyl' THEN
+        COALESCE(
+            (SELECT cover_url FROM album_covers WHERE lower(album)=lower(y.album)
+             AND trim(COALESCE(cover_url,''))!='' LIMIT 1),
+            (SELECT cover_url FROM songs WHERE lower(album)=lower(y.album)
+             AND trim(COALESCE(cover_url,''))!='' ORDER BY play_count DESC LIMIT 1))
+    ELSE COALESCE(
+            (SELECT cover_url FROM spotify_album_totals WHERE lower(album)=lower(y.album)
+             AND trim(COALESCE(cover_url,''))!='' LIMIT 1),
+            (SELECT cover_url FROM spotify_songs WHERE lower(album)=lower(y.album)
+             AND trim(COALESCE(cover_url,''))!='' ORDER BY play_count DESC LIMIT 1)) END cover_url
+FROM yearly_albums y
+WHERE (?='combined' OR y.source=?) AND (? IS NULL OR y.year=?)
+GROUP BY y.source, lower(y.album)
+"#;
+
 /// Group album editions without rewriting stored listening history.
 fn rank_albums(rows: Vec<Value>) -> Vec<Value> {
     struct Album {
@@ -49,7 +78,6 @@ fn rank_albums(rows: Vec<Value>) -> Vec<Value> {
     result.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
     result
         .into_iter()
-        .take(10)
         .map(|a| {
             json!({
                 "name": a.name,
@@ -62,6 +90,53 @@ fn rank_albums(rows: Vec<Value>) -> Vec<Value> {
 }
 
 impl Db {
+    /// Album totals include imported aggregates. Only linked events belong to a pressing.
+    pub(crate) fn vinyl_listening(&self, id: i64, artist: &str, album: &str) -> Result<Value> {
+        let key = album_identity(artist, album);
+        let same_album = |row: &Value| {
+            let artist = row["artist"].as_str().unwrap_or_default();
+            let name = row["name"].as_str().unwrap_or_default();
+            !key.is_empty() && album_identity(artist, name) == key
+        };
+        let args = params!["vinyl", "vinyl", None::<i32>, None::<i32>];
+        let albums = self.query(ALBUM_ROWS, args)?;
+        let sessions = rank_albums(albums)
+            .iter()
+            .filter(|row| same_album(row))
+            .filter_map(|row| row["count"].as_i64())
+            .sum::<i64>();
+        let tracks = self
+            .query(
+                "SELECT artist,album name,SUM(count) plays FROM yearly_plays
+                 WHERE source='vinyl' GROUP BY artist,album",
+                [],
+            )?
+            .iter()
+            .filter(|row| same_album(row))
+            .filter_map(|row| row["plays"].as_i64())
+            .sum::<i64>();
+        let last = self
+            .query(
+                "SELECT artist,album name,MAX(occurred_at) played FROM playback_events
+                 WHERE source='vinyl' AND event_type='play' GROUP BY artist,album",
+                [],
+            )?
+            .iter()
+            .filter(|row| same_album(row))
+            .filter_map(|row| row["played"].as_i64())
+            .max();
+        let exact = self
+            .query(include_str!("../integrations/discogs/listening.sql"), [id])?
+            .pop()
+            .unwrap_or_default();
+        Ok(json!({
+            "sessions": sessions,
+            "tracks": tracks,
+            "last_played": last,
+            "pressing": exact,
+        }))
+    }
+
     pub fn seconds(&self, mode: Mode, key: Option<&str>, seconds: f64, pickup: bool) -> Result<()> {
         self.account_seconds(mode, key, seconds, pickup, None)
     }
@@ -146,35 +221,8 @@ impl Db {
             // Preserve per-source album/artist metadata until after we merge
             // edition aliases. Never LIMIT before grouping: a "Meddle" session
             // must be added to existing "Meddle (2016 Remaster)" sessions.
-            let album_rows=query(r#"
-                SELECT y.source, y.album name, SUM(y.count) count,
-                    CASE WHEN y.source='vinyl' THEN
-                        COALESCE(
-                            (SELECT artist FROM album_covers WHERE lower(album)=lower(y.album) LIMIT 1),
-                            (SELECT artist FROM songs WHERE lower(album)=lower(y.album) ORDER BY play_count DESC LIMIT 1),
-                            (SELECT artist FROM yearly_plays WHERE source=y.source AND lower(album)=lower(y.album)
-                             GROUP BY artist ORDER BY SUM(count) DESC LIMIT 1), '')
-                    ELSE COALESCE(
-                            (SELECT artist FROM spotify_album_totals WHERE lower(album)=lower(y.album) LIMIT 1),
-                            (SELECT artist FROM spotify_songs WHERE lower(album)=lower(y.album) ORDER BY play_count DESC LIMIT 1),
-                            (SELECT artist FROM yearly_plays WHERE source=y.source AND lower(album)=lower(y.album)
-                             GROUP BY artist ORDER BY SUM(count) DESC LIMIT 1), '') END artist,
-                    CASE WHEN y.source='vinyl' THEN
-                        COALESCE(
-                            (SELECT cover_url FROM album_covers WHERE lower(album)=lower(y.album)
-                             AND trim(COALESCE(cover_url,''))!='' LIMIT 1),
-                            (SELECT cover_url FROM songs WHERE lower(album)=lower(y.album)
-                             AND trim(COALESCE(cover_url,''))!='' ORDER BY play_count DESC LIMIT 1))
-                    ELSE COALESCE(
-                            (SELECT cover_url FROM spotify_album_totals WHERE lower(album)=lower(y.album)
-                             AND trim(COALESCE(cover_url,''))!='' LIMIT 1),
-                            (SELECT cover_url FROM spotify_songs WHERE lower(album)=lower(y.album)
-                             AND trim(COALESCE(cover_url,''))!='' ORDER BY play_count DESC LIMIT 1)) END cover_url
-                FROM yearly_albums y
-                WHERE (?='combined' OR y.source=?) AND (? IS NULL OR y.year=?)
-                GROUP BY y.source, lower(y.album)
-            "#)?;
-            let albums=rank_albums(album_rows);
+            let mut albums=rank_albums(query(ALBUM_ROWS)?);
+            albums.truncate(10);
             // The ranked album list may contain legacy sessions without cover art.
             // The image gallery only shows albums for which artwork is known.
             let album_covers = albums.iter().filter(|album| album["cover_url"].as_str().is_some_and(|url| !url.is_empty())).cloned().collect::<Vec<_>>();

@@ -175,7 +175,7 @@ function renderStats(data = {}) {
                 song.title,
                 song.artist,
                 formatCount(song.count, "play"),
-                song.genre || "",
+                song.genre || "", song,
             ),
             vinylPiStatsScope === "spotify" ? "No Spotify songs tracked yet." : "No songs recorded yet.",
         );
@@ -198,7 +198,7 @@ function renderStats(data = {}) {
                 index + 1,
                 album.name,
                 album.artist || "",
-                formatCount(album.count, albumUnit),
+                formatCount(album.count, albumUnit), "", album, true,
             ),
             "No albums recorded yet.",
         );
