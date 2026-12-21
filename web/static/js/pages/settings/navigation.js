@@ -97,7 +97,7 @@ function initSettingsNavigation() {
             if (!enabled) closeDisplayPreview();
         };
 
-        const openCategory = (targetId, label) => {
+        const openCategory = (targetId, label, scroll = true) => {
             const target = document.getElementById(targetId);
             if (!target) return;
 
@@ -110,7 +110,7 @@ function initSettingsNavigation() {
             detailHeader.hidden = false;
             if (currentLabel) currentLabel.textContent = label || "Settings";
             setDisplayPreviewAvailability(targetId);
-            window.scrollTo({ top: 0, behavior: "smooth" });
+            if (scroll) window.scrollTo({ top: 0, behavior: "smooth" });
         };
 
         const closeCategory = () => {
@@ -143,6 +143,11 @@ function initSettingsNavigation() {
             }
         });
 
+        initSettingsSearch(form, (card, label) => {
+            if (isMobileSettings()) openCategory(card.id, label, false);
+            else if (!card.classList.contains("is-open")) card.querySelector(".settings-card-header")?.click();
+        });
+
         const hashTarget = window.location.hash.replace("#", "");
         if (isMobileSettings() && hashTarget) {
             const matchingButton = [...categoryButtons].find(
@@ -151,6 +156,112 @@ function initSettingsNavigation() {
             if (matchingButton) {
                 openCategory(hashTarget, matchingButton.querySelector("strong")?.textContent?.trim());
             }
+        }
+    });
+}
+
+function initSettingsSearch(form, revealCategory) {
+    const trigger = document.getElementById("settings-find");
+    const dialog = document.getElementById("settings-search");
+    const input = document.getElementById("settings-query");
+    const results = document.getElementById("settings-results");
+    const empty = document.getElementById("settings-empty");
+    if (!trigger || !dialog) return;
+
+    const normalize = value => value.replace(/([a-z])([A-Z])/g, "$1 $2")
+        .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    function caption(node) {
+        if (!node) return "";
+        const copy = node.cloneNode(true);
+        copy.querySelectorAll("button, svg, select, input, textarea, .setting-help").forEach(el => el.remove());
+        return copy.textContent.replace(/\s+/g, " ").trim();
+    }
+    function indexSettings() {
+        const entries = [];
+        for (const card of form.querySelectorAll(".settings-card")) {
+            if (card.hidden || card.classList.contains("hidden")) continue;
+            const category = caption(card.querySelector("h2"));
+            const seen = new Set();
+            const selectors = "label, .group-title, .cover-source-label, .adaptive-sample-title, button[id]:not(.setting-help), .display-preset";
+            for (const node of card.querySelectorAll(selectors)) {
+                if (node.closest("dialog, template, .settings-card-header")) continue;
+                const name = caption(node);
+                if (!name || name === "Enabled") continue;
+                const group = node.closest(".form-group");
+                const heading = group?.querySelector(".group-title");
+                const section = caption(heading);
+                const context = [category, section !== name && section].filter(Boolean).join(" · ");
+                const id = node.htmlFor || node.id || node.control?.name || "";
+                const key = context + "|" + name;
+                if (seen.has(key)) continue;
+                seen.add(key);
+                entries.push({name, context, category, card, node, heading,
+                    title: normalize(name), terms: normalize([name, context, id].join(" "))});
+            }
+        }
+        return entries;
+    }
+
+    let entries = [];
+    let marker;
+    let timer;
+    function jump(entry) {
+        dialog.close();
+        revealCategory(entry.card, entry.category);
+        requestAnimationFrame(() => {
+            const target = [entry.node, entry.heading, entry.card].find(el => el?.getClientRects().length);
+            if (!target) return;
+            const row = target.closest(".form-row, .setting-group-header, .adaptive-stage") || target;
+            marker?.classList.remove("setting-found");
+            clearTimeout(timer);
+            marker = row;
+            row.classList.add("setting-found");
+            timer = setTimeout(() => row.classList.remove("setting-found"), 2200);
+            if (!row.hasAttribute("tabindex") && row.tabIndex < 0) row.tabIndex = -1;
+            row.focus({preventScroll:true});
+            row.scrollIntoView({block:"center", behavior:"instant"});
+        });
+    }
+    function render() {
+        const query = normalize(input.value);
+        const words = query.split(" ");
+        const rank = e => e.title === query ? 0 : e.title.startsWith(query) ? 1 : e.title.includes(query) ? 2 : 3;
+        const matches = entries.filter(e => words.every(word => e.terms.includes(word)));
+        if (query) matches.sort((a,b) => rank(a) - rank(b));
+        results.replaceChildren();
+        empty.hidden = matches.length > 0;
+        for (const entry of matches) {
+            const button = document.createElement("button");
+            button.type = "button";
+            const context = document.createElement("small");
+            context.textContent = entry.context;
+            button.append(entry.name, context);
+            button.addEventListener("click", () => jump(entry));
+            results.append(button);
+        }
+        results.scrollTop = 0;
+    }
+    trigger.addEventListener("click", () => {
+        entries = indexSettings();
+        input.value = "";
+        render();
+        dialog.showModal();
+        input.focus();
+    });
+    input.addEventListener("input", render);
+    input.addEventListener("keydown", event => {
+        if (event.isComposing) return;
+        if (event.key === "Enter" || event.key === "ArrowDown") {
+            event.preventDefault();
+            if (event.key === "Enter") results.firstElementChild?.click();
+            else results.firstElementChild?.focus();
+        }
+    });
+    results.addEventListener("keydown", event => {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            if (event.key === "ArrowUp") (event.target.previousElementSibling || input).focus();
+            else event.target.nextElementSibling?.focus();
         }
     });
 }

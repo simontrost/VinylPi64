@@ -83,7 +83,9 @@
 .record-shelf :focus-visible { outline: 2px solid var(--yellow); outline-offset: -2px; }
 
 #shelf-live.has-cover svg { fill: currentColor; }
-#shelf-find { grid-area: find; }
+#shelf-find { grid-area: find; color: var(--yellow); }
+#scan-open { color: var(--pink); }
+#value-open { color: var(--purple); }
 #shelf-search {
     width: min(460px, 94vw);
     margin: 8dvh auto auto;

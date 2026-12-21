@@ -2447,3 +2447,29 @@ body.mobile-display-preview-open {
     border-bottom: 1px solid rgba(128, 128, 128, .22);
 }
 .spotify-account-item > span { flex: 1 1 150px; overflow-wrap: anywhere; }
+
+#settings-find { color: var(--yellow); cursor: pointer; }
+#settings-search {
+    width: min(94vw, 480px); max-height: 78dvh; padding: 14px; margin: auto;
+    background: var(--surface); color: var(--text); border: 1px solid var(--border-strong);
+    border-radius: 18px; box-sizing: border-box;
+}
+#settings-search::backdrop { background: #000a; }
+body:has(#settings-search[open]) { overflow: hidden; }
+#settings-search form { display: flex; align-items: center; gap: 8px; }
+#settings-query { font-size: 16px; flex: 1; min-width: 0; padding: 10px 12px; }
+#settings-search form button {
+    display: grid; place-items: center; width: 42px; height: 42px; padding: 0;
+    border-radius: 50%; color: var(--text);
+}
+#settings-search svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+#settings-results { max-height: 53dvh; overflow-y: auto; overscroll-behavior: contain; margin-top: 10px; }
+#settings-results button {
+    display: block; width: 100%; padding: 12px 8px; text-align: left; font-size: 15px;
+    color: var(--text); background: transparent; border: 0; border-top: 1px solid var(--border);
+    border-radius: 0; box-shadow: none; cursor: pointer; overflow-wrap: anywhere;
+}
+#settings-results small { display: block; margin-top: 3px; color: var(--muted); font-weight: 400; }
+#settings-results button:is(:hover, :focus-visible) { color: var(--yellow); background: var(--surface-2); }
+#settings-empty { color: var(--muted); text-align: center; }
+#settings-form .setting-found { outline: 2px solid var(--yellow); outline-offset: 3px; border-radius: 6px; }

@@ -2,6 +2,15 @@
 
 ### Features
 
+- Search function for settings
+
+### Bug Fixes
+
+- Button coloring in collection
+## [0.7.0] - 2026-12-21
+
+### Features
+
 - Updated record collection
 - Record crates
 - Value of records and collection
