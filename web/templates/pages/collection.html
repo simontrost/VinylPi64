@@ -5,11 +5,13 @@
 
 {% block page_styles %}
     {% if live_covers %}<link rel="stylesheet" href="/static/css/pages/live_covers.css?v=5">{% endif %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/collection.css') }}?v=20261221-nav">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/collection.css') }}?v=20261221-credit">
 {% endblock %}
 {% block page_scripts %}
     <script src="{{ url_for('static', filename='js/pages/random_record.js') }}?v=20261212-shelf" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=20261221-pull" defer></script>
+    <script src="/static/js/pages/barcode.js?v=1" defer></script>
+    <script src="/static/js/pages/collection_tools.js?v=4" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=20261221-credit" defer></script>
     {% if live_covers %}<script src="/static/js/pages/live_covers.js?v=6" defer></script>{% endif %}
 {% endblock %}
 
@@ -33,21 +35,52 @@
                 </select>
             </label>
         </div>
-        <button type="button" class="record-shelf-close" id="shelf-find" disabled
-                aria-label="Search records" title="Search records" aria-haspopup="dialog">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-        </button>
+        <div class="crate-tools" role="group" aria-label="Collection tools">
+            <button type="button" class="record-shelf-close" id="shelf-find" disabled
+                    aria-label="Search records" title="Search records" aria-haspopup="dialog">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+            </button>
+            <button id="scan-open" aria-label="Scan barcode" title="Scan barcode">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M7 8v8m3-8v8m4-8v8m3-8v8"/></svg>
+            </button>
+            <button id="value-open" aria-label="Collection value" title="Collection value">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18M7 14l5-5 3 3 6-7m-5 0h5v5"/></svg>
+            </button>
+        </div>
         <div class="view-switch" role="group" aria-label="Collection view">
             <button type="button" id="list-view" aria-pressed="true">List</button>
             <button type="button" id="show-view" aria-pressed="false">Show</button>
         </div>
     </header>
+    <div id="crate-strip" role="group" aria-label="Smart Crates"></div>
+    <dialog class="collection-tool" id="scan-dialog" aria-label="Scan barcode">
+        <div class="tool-header"><h2>Scan barcode</h2><form method="dialog"><button class="record-shelf-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></form></div>
+        <video id="scan-video" autoplay muted playsinline hidden></video>
+        <div class="scan-options">
+            <button type="button" id="scan-camera">Live camera</button>
+            <button type="button" id="scan-photo">Take photo</button>
+            <input id="scan-file" type="file" accept="image/*" capture="environment" hidden>
+        </div>
+        <form id="scan-form">
+            <input id="scan-code" inputmode="numeric" placeholder="EAN / UPC" aria-label="Barcode" maxlength="24" required>
+            <button type="submit">Search</button>
+        </form>
+        <p id="scan-message" role="status"></p>
+        <div id="scan-results"></div>
+        <a class="discogs-credit" id="scan-source" hidden href="https://www.discogs.com/mycollection" target="_blank" rel="noopener noreferrer">Data provided by Discogs.</a>
+    </dialog>
+    <dialog class="collection-tool" id="value-dialog" aria-label="Collection value">
+        <div class="tool-header"><h2>Collection value</h2><form method="dialog"><button class="record-shelf-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></form></div>
+        <div id="value-result" role="status"></div>
+        <a class="discogs-credit" href="https://www.discogs.com/mycollection" target="_blank" rel="noopener noreferrer">Data provided by Discogs.</a>
+    </dialog>
     <section id="collection-list" hidden aria-label="Records">
         <div class="list-tools">
             <input id="list-filter" type="search" placeholder="Artist, album, label or catalog no." aria-label="Filter records">
             <span id="list-total" role="status"></span>
         </div>
         <button id="clear-match" type="button" hidden>Show all records</button>
+        <a class="discogs-credit" href="https://www.discogs.com/mycollection" target="_blank" rel="noopener noreferrer">Data provided by Discogs.</a>
         <div id="list-items"></div>
     </section>
     <dialog id="record-detail" aria-labelledby="detail-title">
@@ -69,6 +102,11 @@
         </div>
         <div id="detail-feedback" role="status"></div>
         <div id="detail-listening" hidden></div>
+        <a id="record-value" target="_blank" rel="noopener noreferrer" title="Open Discogs sales history">
+            <span class="price-heading">Price suggestions ↗</span>
+            <span id="record-prices" role="status"></span>
+            <span class="price-credit">Data provided by Discogs.</span>
+        </a>
         <form id="personal-form" hidden>
             <div class="personal-line">
                 <label for="personal-rating">My rating</label>
@@ -94,7 +132,7 @@
             </div>
         </form>
         <div id="detail-info"></div>
-        <a id="detail-source" target="_blank" rel="noopener noreferrer">Data provided by Discogs.</a>
+        <a class="discogs-credit" id="detail-source" target="_blank" rel="noopener noreferrer">Data provided by Discogs.</a>
     </dialog>
     <dialog id="shelf-search" aria-label="Search records">
         <form method="dialog">
@@ -105,6 +143,7 @@
         </form>
         <p id="shelf-count" role="status"></p>
         <div id="shelf-results"></div>
+        <a class="discogs-credit" href="https://www.discogs.com/mycollection" target="_blank" rel="noopener noreferrer">Data provided by Discogs.</a>
     </dialog>
 
     <div id="shelf-gallery" class="record-shelf-gallery" hidden>
@@ -155,6 +194,7 @@
                 <p id="shelf-play-hint" class="record-shelf-hint" role="tooltip">Put the record on your turntable. Tap Play or pull the cover up to help identify this pressing.</p>
             </div>
             <p id="shelf-position" class="record-shelf-position"></p>
+            <a class="discogs-credit" id="show-source" target="_blank" rel="noopener noreferrer">Data provided by Discogs.</a>
         </div>
     </div>
 

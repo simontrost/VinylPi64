@@ -2,6 +2,8 @@ use super::*;
 
 #[derive(Clone, serde::Serialize)]
 pub(crate) struct SelectedRecord {
+    pub(crate) selection_id: i64,
+    pub(crate) acknowledged: bool,
     pub(crate) release_id: i64,
     pub(crate) title: String,
     pub(crate) artist: String,
@@ -9,15 +11,33 @@ pub(crate) struct SelectedRecord {
 
 impl Discogs {
     pub(crate) fn collection(&self) -> Result<Vec<Value>> {
-        self.db.query(
-            "SELECT release_id,title,artist,COALESCE(folder_id,0) folder_id,
-                    year,country,label,catalog_number,format_text,date_added,thumb_url,
-                    (SELECT color FROM record_preferences p WHERE p.release_id=discogs_releases.release_id) vinyl_color,
-                    COALESCE(NULLIF(cover_url,''),thumb_url) cover_url
-             FROM discogs_releases
-             ORDER BY artist COLLATE NOCASE,title COLLATE NOCASE,release_id",
-            [],
-        )
+        use crate::model::album_identity;
+        use std::collections::HashMap;
+
+        let mut records = self.db.query(include_str!("crates.sql"), [])?;
+        let mut activity = HashMap::<String, (i64, i64, i64)>::new();
+        for row in self.db.query(include_str!("activity.sql"), [])? {
+            let artist = row["artist"].as_str().unwrap_or_default();
+            let album = row["album"].as_str().unwrap_or_default();
+            let key = album_identity(artist, album);
+            if key.is_empty() {
+                continue;
+            }
+            let entry = activity.entry(key).or_default();
+            entry.0 += row["plays"].as_i64().unwrap_or_default();
+            entry.1 = entry.1.max(row["last_played"].as_i64().unwrap_or_default());
+            entry.2 += row["recent"].as_i64().unwrap_or_default();
+        }
+        for row in &mut records {
+            let artist = row["artist"].as_str().unwrap_or_default();
+            let album = row["title"].as_str().unwrap_or_default();
+            let key = album_identity(artist, album);
+            let (plays, last, recent) = activity.get(&key).copied().unwrap_or_default();
+            row["plays"] = json!(plays);
+            row["last_played"] = json!(last);
+            row["recent"] = json!(recent);
+        }
+        Ok(records)
     }
 
     pub(crate) async fn shelf_pressing(
@@ -131,6 +151,8 @@ impl Discogs {
                 |row| {
                     Ok((
                         SelectedRecord {
+                            selection_id: chrono::Utc::now().timestamp_micros(),
+                            acknowledged: false,
                             release_id: row.get(0)?,
                             title: row.get(1)?,
                             artist: row.get(2)?,

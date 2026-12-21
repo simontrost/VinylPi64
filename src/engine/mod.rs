@@ -63,7 +63,7 @@ enum CommandAction {
     Source(Mode),
     SpotifyAccount(String, bool),
     SelectRecord(i64),
-    ClearRecord,
+    ClearRecord(Option<i64>),
 }
 
 pub struct ModeCommand {
@@ -121,8 +121,25 @@ impl Engine {
     pub(crate) async fn select_record(&self, release_id: i64) -> Result<()> {
         self.send(CommandAction::SelectRecord(release_id)).await
     }
-    pub(crate) async fn clear_record(&self) -> Result<()> {
-        self.send(CommandAction::ClearRecord).await
+    pub(crate) async fn clear_record(&self, selection: Option<i64>) -> Result<()> {
+        self.send(CommandAction::ClearRecord(selection)).await
+    }
+    pub(crate) fn acknowledge_record(&self, selection: i64) -> bool {
+        // Acknowledgement changes only the dashboard, never the active capture or deadline.
+        let accepted = self.record_selection.send_if_modified(|slot| {
+            let Some((record, deadline)) = slot else {
+                return false;
+            };
+            if record.selection_id != selection || *deadline <= tokio::time::Instant::now() {
+                return false;
+            }
+            record.acknowledged = true;
+            true
+        });
+        if accepted {
+            self.status.send_modify(|_| {});
+        }
+        accepted
     }
     async fn send(&self, action: CommandAction) -> Result<()> {
         let (tx, rx) = oneshot::channel();
@@ -487,9 +504,14 @@ impl Engine {
                             }
                             result
                         }
-                        CommandAction::ClearRecord => {
-                            self.forget_record();
-                            Ok(())
+                        CommandAction::ClearRecord(selection) => {
+                            let active = self.selected_record().map(|record| record.selection_id);
+                            if selection.is_none() || selection == active {
+                                self.forget_record();
+                                Ok(())
+                            } else {
+                                Err(anyhow::anyhow!("Record selection changed"))
+                            }
                         }
                     };
                     if result.is_ok() && changed {

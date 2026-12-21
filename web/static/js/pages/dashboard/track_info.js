@@ -122,7 +122,7 @@ function renderTrackInfo(data = {}) {
         );
         appendInfoLink(
             discogsBlock,
-            "Open Discogs release",
+            "Data provided by Discogs.",
             `https://www.discogs.com/release/${CURRENT_TRACK.discogsReleaseId}`,
         );
         blocks.push(discogsBlock);

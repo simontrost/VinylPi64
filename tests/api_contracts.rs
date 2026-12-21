@@ -232,6 +232,18 @@ async fn record_shelf_pressing_uses_cached_release_and_falls_back_to_collection_
     assert_eq!(merged["listening"]["sessions"], 2);
     assert_eq!(merged["listening"]["tracks"], 2);
     assert_eq!(merged["listening"]["pressing"]["sessions"], 1);
+    let (_, collection) = get(&server, "/api/discogs/collection").await;
+    let first = &collection["records"][0];
+    assert_eq!(first["plays"], 2);
+    assert_eq!(first["recent"], 2);
+    assert_eq!(first["rating"], 5);
+    assert_eq!(first["variant"], "Transparent Red");
+    assert_eq!(first["vinyl_color"], "#da1122");
+    assert_eq!(first["runtime"], Value::Null);
+    let (bad_code, _) = get(&server, "/api/discogs/barcode/invalid").await;
+    assert_eq!(bad_code, StatusCode::BAD_REQUEST);
+    let (missing, _) = get(&server, "/api/discogs/releases/999/value").await;
+    assert_eq!(missing, StatusCode::BAD_REQUEST);
     assert_eq!(full["tracklist"][0]["title"], "Not used on the sleeve");
     assert_eq!(full["formats"][1]["text"], "Transparent Red");
 

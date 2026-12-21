@@ -177,6 +177,8 @@ The standard systemd unit passes explicit `--bind`, `--port` and `--data-dir` ar
 
 ### Discogs and Record Shelf
 
+This application uses Discogs’ API but is not affiliated with, sponsored or endorsed by Discogs. ‘Discogs’ is a trademark of Zink Media, LLC.
+
 1. Generate a personal access token in [Discogs developer settings](https://www.discogs.com/settings/developers). Set `DISCOGS_API_TOKEN` in [vinylpi.env](#environment-variables) and restart.
 2. Open **Settings → Discogs Collection**, select **Check connection**, then **Sync collection**. Allow time for the first sync. Check that **Use Discogs matching** is enabled.
 3. Choose your preferred cover source and save. Open **Record Shelf** to browse the local collection. Sync again after changing your Discogs collection.

@@ -254,6 +254,7 @@
         if (live) markCover(false);
         refreshCover();
         title.textContent = record.title;
+        document.getElementById("show-source").href = "https://www.discogs.com/release/" + encodeURIComponent(record.release_id);
         artist.textContent = record.artist;
         position.textContent = `${active + 1} / ${records.length}`;
         prev.disabled = active === 0;
@@ -328,8 +329,8 @@
         state.travel = Math.min(size * .64, Math.max(52, rect.top - 10));
         const record = state.record;
         const paint = variant => drawDisc(variant, record.release_id, record.vinyl_color || "", disc);
-        paint("");
-        if (!record.vinyl_color) {
+        paint(record.variant || "");
+        if (!record.vinyl_color && !record.variant) {
             pressingFor(record.release_id).then(data => {
                 if (drag === state && data.variant) paint(data.variant);
             }).catch(() => { /* Keep the standard disc when offline. */ });
@@ -759,6 +760,7 @@
     let variantText = "";
     let colorOverride = "";
     let pendingSave = false;
+    let refreshCrates = false;
 
     function displayListening(stats) {
         listening.replaceChildren();
@@ -770,12 +772,11 @@
             cell.append(node("strong", value), node("small", label));
             listening.append(cell);
         }
-        listening.append(node("small", "Album · All vinyl editions · All time"));
         const exact = stats.pressing;
         if (exact && (exact.sessions || exact.tracks)) {
             const sessions = exact.sessions === 1 ? "1 session" : exact.sessions + " sessions";
             const tracks = exact.tracks === 1 ? "1 track play" : exact.tracks + " track plays";
-            listening.append(node("small", "Linked to this pressing: " + sessions + " · " + tracks));
+            listening.append(node("small", "This pressing · " + sessions + " · " + tracks));
         }
     }
 
@@ -829,6 +830,8 @@
             });
             if (!response.ok || !(await response.json()).ok) throw new Error();
             records[selectedIndex].vinyl_color = colorOverride;
+            records[selectedIndex].rating = Number(rating.value);
+            refreshCrates = true;
             personalStatus.textContent = "Saved";
             saveButton.hidden = true;
         } catch {
@@ -909,6 +912,7 @@
     async function openDetail(index, row) {
         selectedIndex = index;
         const r = records[index];
+        tools.setRecord(r.release_id);
         const from = row.firstElementChild.getBoundingClientRect();
         const sleeve = dialog.querySelector(".detail-sleeve");
         sleeve.replaceChildren(artwork(r, false));
@@ -949,6 +953,11 @@
     dialog.addEventListener("close", () => {
         detailRequest?.abort();
         if (candidates?.size === 1) clearDestination();
+        else if (refreshCrates) {
+            const rows = allRecords.filter(r => !Number(folder.value) || r.folder_id === Number(folder.value));
+            if (!tools.filter(rows).includes(records[selectedIndex])) arrangeRecords();
+        }
+        refreshCrates = false;
     });
     dialog.addEventListener("click", event => {
         if (event.target !== dialog) return;
@@ -1004,12 +1013,33 @@
     }
     clearMatch.addEventListener("click", clearDestination);
 
+    const tools = createCollectionTools({
+        records: () => allRecords,
+        select(id) {
+            tools.reset();
+            folder.value = "0";
+            clearDestination();
+            destination.set("release", id);
+            resolveLink([]);
+        },
+        change() {
+            if (!clearMatch.hidden) clearDestination();
+            else arrangeRecords();
+        },
+        colored(record) {
+            if (record.vinyl_color) return !["#000000", palette.black].includes(record.vinyl_color.toLowerCase());
+            const text = (record.variant || "").toLowerCase();
+            return /clear|transparent|translucent|splatter|marbl|swirl|coke bottle/.test(text)
+                || (text.match(/[a-z]+/g) || []).some(key => key !== "black" && Object.hasOwn(palette, key));
+        },
+    });
+
     function arrangeRecords() {
         endDrag();
         stopSpin();
         const folderId = Number(folder.value);
-        records = allRecords.filter(record => (!folderId || record.folder_id === folderId)
-            && (!candidates || candidates.has(record.release_id)));
+        const subset = tools.filter(allRecords.filter(record => !folderId || record.folder_id === folderId));
+        records = candidates ? subset.filter(record => candidates.has(record.release_id)) : subset;
         if (order.value === "year") records.sort((a, b) => (b.year || 0) - (a.year || 0));
         if (order.value === "added") records.sort((a, b) => (b.date_added || "").localeCompare(a.date_added || ""));
         if (order.value === "album") records.sort((a, b) => a.title.localeCompare(b.title));
@@ -1031,7 +1061,7 @@
         searchKeys = records.map(record => normalize([record.artist, record.title, record.label, record.catalog_number, record.year, record.country].join(" ")));
         find.disabled = !records.length;
         setView(listMode);
-        message.textContent = records.length ? "" : "There are no synced records in this folder.";
+        message.textContent = records.length ? "" : "No records match this crate and folder.";
     }
 
     function folderOptions(names = new Map()) {

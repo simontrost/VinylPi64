@@ -1309,3 +1309,16 @@ body.profile-dialog-open { overflow: hidden; }
 @media (hover: hover) {
     .collection-target:hover { text-decoration: underline; text-underline-offset: 3px; }
 }
+
+a.discogs-credit {
+    display: inline-block;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.5;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    margin-block: 4px;
+}
+a.discogs-credit[hidden] { display: none; }
+a.discogs-credit:hover, a.discogs-credit:focus-visible { color: var(--text); }

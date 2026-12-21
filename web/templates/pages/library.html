@@ -4,11 +4,11 @@
 
 {% block page_styles %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/spotify.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/library.css') }}?v=20261221-links">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/library.css') }}?v=20261221-credit">
 {% endblock %}
 
 {% block page_scripts %}
-    <script src="{{ url_for('static', filename='js/pages/stats_search.js') }}?v=20261221-links" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/stats_search.js') }}?v=20261221-credit" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -59,6 +59,7 @@
         </div>
 
         <p id="stats-search-feedback" class="library-feedback" role="status" aria-live="polite">Enter at least 2 characters to search.</p>
+        <a class="discogs-credit" id="library-source" hidden href="https://www.discogs.com/mycollection" target="_blank" rel="noopener noreferrer">Data provided by Discogs.</a>
         <div id="stats-search-results" class="library-results" aria-label="Search results"></div>
         <div class="library-pagination">
             <button id="stats-search-more" type="button" class="library-more hidden">Show more results</button>

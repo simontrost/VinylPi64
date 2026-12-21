@@ -4,17 +4,17 @@
 
 {% block page_styles %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/components/vinyl-loader.css') }}?v=20261022">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/dashboard.css') }}?v=20261212-shelf">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/dashboard.css') }}?v=20261221-credit">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/spotify.css') }}?v=20261203-accounts1">
 {% endblock %}
 
 {% block page_scripts %}
     <script src="{{ url_for('static', filename='js/pages/dashboard/discogs.js') }}?v=20261221-links" defer></script>
     <script src="{{ url_for('static', filename='js/pages/dashboard/album_tracklist.js') }}?v=20261211-quiet" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/dashboard/status.js') }}?v=20261211-discogs-link" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/dashboard/status.js') }}?v=20261221-credit" defer></script>
     <script src="{{ url_for('static', filename='js/pages/dashboard/playback.js') }}?v=20261212-hold" defer></script>
     <script src="{{ url_for('static', filename='js/pages/dashboard/lyrics.js') }}?v=20261212-lyrics3" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/dashboard/track_info.js') }}?v=20261221-links" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/dashboard/track_info.js') }}?v=20261221-credit" defer></script>
     <script src="{{ url_for('static', filename='js/pages/dashboard.js') }}?v=20261211-quiet" defer></script>
     <script src="{{ url_for('static', filename='js/pages/spotify_dashboard.js') }}?v=20261221-links" defer></script>
 {% endblock %}
@@ -55,7 +55,7 @@
                 <div id="album-discogs-actions" class="album-provider-actions hidden">
                     <a id="album-discogs-link" class="album-provider-link">
                         <img src="{{ url_for('static', filename='icons/discogs.svg') }}" width="15" height="15" alt="">
-                        <span>Open in Discogs</span>
+                        <span>Data provided by Discogs.</span>
                     </a>
                 </div>
                 <div id="album-tracklist" class="album-tracklist hidden">
@@ -125,8 +125,16 @@
                     <div aria-live="polite">
                         <span id="selected-record-state">Recognition hint</span>
                         <strong id="selected-record-title"></strong>
+                        <a class="discogs-credit" id="hint-source" target="_blank" rel="noopener noreferrer">Data provided by Discogs.</a>
                     </div>
-                    <button id="selected-record-clear" type="button" aria-label="Clear selected record" title="Clear selected record">×</button>
+                    <div class="hint-actions">
+                        <button id="selected-record-clear" type="button" aria-label="Discard hint" title="Discard hint">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                        </button>
+                        <button id="selected-record-accept" type="button" aria-label="Keep hint" title="Keep hint">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg>
+                        </button>
+                    </div>
                 </div>
                 <p id="selected-record-error" class="selected-record-error hidden" role="status"></p>
 
@@ -140,6 +148,7 @@
                         <span id="discogs-track-progress"></span>
                     </div>
                     <div id="discogs-next-track" class="discogs-next-track hidden"></div>
+                    <a class="discogs-credit" id="context-source" target="_blank" rel="noopener noreferrer">Data provided by Discogs.</a>
                     <div id="discogs-side-flip" class="discogs-side-flip hidden">
                         <div class="discogs-side-flip-eyebrow">Turn record</div>
                         <div id="discogs-side-flip-heading" class="discogs-side-flip-heading"></div>

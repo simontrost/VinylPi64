@@ -71,6 +71,7 @@ document.addEventListener("DOMContentLoaded", () => {
     function clearResults(message) {
         groups.clear();
         results.replaceChildren();
+        document.getElementById("library-source").hidden = true;
         loaded = 0;
         total = 0;
         more.classList.add("hidden");
@@ -298,6 +299,7 @@ document.addEventListener("DOMContentLoaded", () => {
             copy.append(details);
         }
         if (hit.in_collection) {
+            document.getElementById("library-source").hidden = false;
             const collection = document.createElement("span");
             collection.className = "library-collection";
             collection.textContent = "In your collection";

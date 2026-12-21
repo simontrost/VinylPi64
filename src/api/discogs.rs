@@ -193,7 +193,72 @@ pub(super) async fn select_record(State(app): State<Arc<App>>, request: Request)
     ok(json!({"ok":true}))
 }
 
-pub(super) async fn clear_record(State(app): State<Arc<App>>) -> ApiResult {
-    app.engine.clear_record().await?;
+#[derive(serde::Deserialize)]
+pub(super) struct SelectionQuery {
+    selection_id: Option<i64>,
+}
+
+pub(super) async fn accept_record(
+    State(app): State<Arc<App>>,
+    Path(selection): Path<i64>,
+) -> ApiResult {
+    ensure_api(
+        app.engine.acknowledge_record(selection),
+        "Record selection changed",
+    )?;
     ok(json!({"ok":true}))
+}
+
+pub(super) async fn clear_record(
+    State(app): State<Arc<App>>,
+    Query(query): Query<SelectionQuery>,
+) -> ApiResult {
+    app.engine.clear_record(query.selection_id).await?;
+    ok(json!({"ok":true}))
+}
+
+// Fetch only on demand. Never chain a price lookup for every record at sync.
+pub(super) async fn collection_value(State(app): State<Arc<App>>) -> ApiResult {
+    let identity = app.discogs.get("/oauth/identity").await.map_err(gateway)?;
+    let name = identity["username"].as_str().context("Missing username")?;
+    let encoded: String = url::form_urlencoded::byte_serialize(name.as_bytes()).collect();
+    let path = format!("/users/{encoded}/collection/value");
+    let value = app.discogs.get(&path).await.map_err(gateway)?;
+    ok(json!({
+        "minimum": value["minimum"],
+        "median": value["median"],
+        "maximum": value["maximum"],
+    }))
+}
+
+pub(super) async fn record_value(State(app): State<Arc<App>>, Path(id): Path<i64>) -> ApiResult {
+    let found = app.db.query(
+        "SELECT release_id FROM discogs_releases WHERE release_id=?",
+        [id],
+    )?;
+    ensure_api(!found.is_empty(), "Release is not in this collection")?;
+    let prices = format!("/marketplace/price_suggestions/{id}");
+    let suggestions = app.discogs.get(&prices).await.map_err(gateway)?;
+    ok(json!({"suggestions":suggestions}))
+}
+
+pub(super) async fn barcode(State(app): State<Arc<App>>, Path(code): Path<String>) -> ApiResult {
+    ensure_api(
+        matches!(code.len(), 8 | 12 | 13) && code.bytes().all(|b| b.is_ascii_digit()),
+        "Invalid barcode",
+    )?;
+    let path = format!("/database/search?type=release&format=Vinyl&barcode={code}&per_page=50");
+    let data = app.discogs.get(&path).await.map_err(gateway)?;
+    let results = data["results"].as_array().context("Invalid response")?;
+    let matches: Vec<_> = results
+        .iter()
+        .map(|r| {
+            json!({
+                "id": r["id"], "title": r["title"], "year": r["year"],
+                "country": r["country"], "catalog": r["catno"],
+                "format": r["format"], "master_id": r["master_id"],
+            })
+        })
+        .collect();
+    ok(json!({"results":matches,"total":data["pagination"]["items"]}))
 }

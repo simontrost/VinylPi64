@@ -570,3 +570,27 @@ async fn replay_vinyl_confirmation_dropout_and_spotify_pause() -> Result<()> {
     assert_eq!(plays(), 2);
     Ok(())
 }
+
+#[tokio::test]
+async fn acknowledging_a_hint_preserves_the_release_and_deadline() {
+    let (engine, _commands) = Engine::new();
+    let record = SelectedRecord {
+        selection_id: 101,
+        acknowledged: false,
+        release_id: 42,
+        title: "Dirt".into(),
+        artist: "Alice In Chains".into(),
+    };
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+    engine
+        .record_selection
+        .send_replace(Some((record, deadline)));
+    assert!(!engine.acknowledge_record(100));
+    assert!(!engine.selected_record().unwrap().acknowledged);
+    assert!(engine.acknowledge_record(101));
+    let active = engine.selected_record().unwrap();
+    assert!(active.acknowledged);
+    assert_eq!(active.release_id, 42);
+    let slot = engine.record_selection.borrow();
+    assert_eq!(slot.as_ref().unwrap().1, deadline);
+}

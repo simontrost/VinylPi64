@@ -122,6 +122,7 @@ function renderDiscogsAlbumLink() {
     if (available) {
         // Discogs associates this HTTPS route with its mobile apps.
         link.href = `https://www.discogs.com/release/${id}`;
+        document.getElementById("context-source").href = link.href;
     } else {
         link.removeAttribute("href");
     }
@@ -131,35 +132,54 @@ function renderRecordHint(status) {
     const container = document.getElementById("selected-record");
     if (!container) return;
     const selected = status.selected_record;
-    container.classList.toggle("hidden", !selected);
-    if (!selected) return;
+    const id = String(selected?.selection_id ?? "");
+    const visible = Boolean(selected && !selected.acknowledged && id !== handledHint);
+    if (!visible || container.dataset.selection !== id) {
+        document.getElementById("selected-record-error")?.classList.add("hidden");
+    }
+    container.dataset.selection = id;
+    container.classList.toggle("hidden", !visible);
+    if (!visible) return;
 
     const matched = status.is_playing && status.discogs_release_id === selected.release_id;
     const state = document.getElementById("selected-record-state");
     const title = document.getElementById("selected-record-title");
+    const source = document.getElementById("hint-source");
+    if (source) source.href = "https://www.discogs.com/release/" + encodeURIComponent(selected.release_id);
     const stateLabel = matched ? "Selected pressing" : "Recognition hint";
     const titleLabel = [selected.title, selected.artist].filter(Boolean).join(" — ");
     if (state.textContent !== stateLabel) state.textContent = stateLabel;
     if (title.textContent !== titleLabel) title.textContent = titleLabel;
 }
 
-document.getElementById("selected-record-clear")?.addEventListener("click", async (event) => {
-    const button = event.currentTarget;
+let handledHint = null;
+async function respondToHint(accept) {
+    const container = document.getElementById("selected-record");
+    const id = container.dataset.selection;
+    const buttons = container.querySelectorAll("button");
     const feedback = document.getElementById("selected-record-error");
-    button.disabled = true;
+    buttons.forEach(button => button.disabled = true);
     feedback.classList.add("hidden");
     try {
-        const response = await fetch("/api/discogs/selection", { method: "DELETE" });
-        if (!response.ok) throw new Error("Could not clear the selected record.");
-        await loadStatus();
-        document.getElementById("record-shelf-link")?.focus();
-    } catch (error) {
-        feedback.textContent = error.message || "Could not clear the selected record.";
-        feedback.classList.remove("hidden");
+        const path = "/api/discogs/selection";
+        const url = accept ? path + "/" + id + "/accept" : path + "?selection_id=" + id;
+        const response = await fetch(url, { method: accept ? "POST" : "DELETE" });
+        if (!response.ok) throw new Error();
+        handledHint = id;
+        if (container.dataset.selection === id) container.classList.add("hidden");
+    } catch {
+        if (container.dataset.selection === id) {
+            feedback.textContent = "Could not update recognition hint. Please retry.";
+            feedback.classList.remove("hidden");
+        }
     } finally {
-        button.disabled = false;
+        buttons.forEach(button => button.disabled = false);
+        await loadStatus();
     }
-});
+}
+
+document.getElementById("selected-record-clear")?.addEventListener("click", () => respondToHint(false));
+document.getElementById("selected-record-accept")?.addEventListener("click", () => respondToHint(true));
 
 async function loadStatus() {
     try {

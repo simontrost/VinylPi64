@@ -698,10 +698,10 @@ body.stats-share-open {
     background: var(--day-color, #202128);
 }
 .listening-activity [data-level="0"] { --day-color: #30323b; }
-.listening-activity [data-level="1"] { --day-color: #124a34; }
-.listening-activity [data-level="2"] { --day-color: #167747; }
-.listening-activity [data-level="3"] { --day-color: #25ad5c; }
-.listening-activity [data-level="4"] { --day-color: #59e482; }
+.listening-activity [data-level="1"] { --day-color: #533045; }
+.listening-activity [data-level="2"] { --day-color: #87385f; }
+.listening-activity [data-level="3"] { --day-color: #bd477f; }
+.listening-activity [data-level="4"] { --day-color: #e35c9d; }
 #activity-grid > button { cursor: pointer; touch-action: manipulation; }
 #activity-grid > button:is(:hover, :focus-visible, .selected) {
     outline: 1.5px solid #fff;
