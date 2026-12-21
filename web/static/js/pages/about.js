@@ -15,7 +15,7 @@
     const content = el('aboutReleaseContent');
 
     // Render the headings and lists produced by git-cliff as plain DOM text.
-    function showNotes(version, body) {
+    function renderNotes(content, body) {
         content.replaceChildren();
         let list = null;
         const lines = typeof body === 'string' ? body.split(/\r?\n/) : [];
@@ -41,7 +41,30 @@
                 content.append(node);
             }
         }
-        if (!content.childElementCount) return;
+        return content.childElementCount > 0;
+    }
+
+    const installed = el('aboutInstalledNotes');
+    const installedContent = el('aboutInstalledContent');
+    let loaded = false;
+    let loading = false;
+    installed.addEventListener('toggle', async () => {
+        if (!installed.open || loaded || loading) return;
+        loading = true;
+        installedContent.textContent = 'Loading…';
+        try {
+            const result = await api('notes');
+            loaded = renderNotes(installedContent, result.release_notes);
+            if (!loaded) installedContent.textContent = 'No release notes available.';
+        } catch {
+            installedContent.textContent = 'Release notes unavailable.';
+        } finally {
+            loading = false;
+        }
+    });
+
+    function showNotes(version, body) {
+        if (!renderNotes(content, body)) return;
         el('aboutReleaseLink').href = 'https://github.com/simontrost/VinylPi64/releases/tag/v' + encodeURIComponent(version);
         notes.hidden = false;
     }

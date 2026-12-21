@@ -45,6 +45,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/font", post(assets::upload_font))
         .route("/api/fallback-image", post(assets::upload_image))
         .route("/api/health", get(system::health))
+        .route("/api/update/notes", get(update::installed_notes))
         .route("/api/update/status", get(update::update_status))
         .route("/api/update/progress", get(update::update_progress))
         .route("/api/update/install", post(update::update_install))

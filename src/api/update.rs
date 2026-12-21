@@ -14,6 +14,11 @@ struct UpdateInput {
     commit: String,
 }
 
+pub(super) async fn installed_notes(State(app): State<Arc<App>>) -> ApiResult {
+    let notes = crate::web_update::installed_notes(&app).await;
+    ok(notes.map_err(gateway)?)
+}
+
 pub(super) async fn update_status(State(app): State<Arc<App>>) -> ApiResult {
     ok(crate::web_update::status(&app).await.map_err(gateway)?)
 }

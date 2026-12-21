@@ -130,6 +130,20 @@ fn release_version(release: &Value, commit: &str) -> Option<String> {
     ready.then(|| version.to_owned())
 }
 
+pub(crate) async fn installed_notes(app: &App) -> Result<Value> {
+    let version = env!("CARGO_PKG_VERSION");
+    let tag = format!("v{version}");
+    let release = net::json(
+        app.metadata
+            .client
+            .get(format!("{GITHUB}/releases/tags/{tag}"))
+            .timeout(Duration::from_secs(8)),
+    )
+    .await?;
+    ensure!(release["tag_name"] == tag, "Unexpected release tag");
+    Ok(json!({"ok":true,"version":version,"release_notes":release["body"]}))
+}
+
 pub(crate) async fn status(app: &App) -> Result<Value> {
     let job = progress(&app.data)?;
     let installed = installed_commit(&app.root).await?;

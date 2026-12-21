@@ -80,7 +80,7 @@
     color: var(--yellow);
 }
 
-.record-shelf :focus-visible { outline: 2px solid var(--yellow); outline-offset: -2px; }
+.record-shelf :focus-visible:not(dialog) { outline: 2px solid var(--yellow); outline-offset: -2px; }
 
 #shelf-live.has-cover svg { fill: currentColor; }
 #shelf-find { grid-area: find; color: var(--yellow); }
@@ -449,6 +449,8 @@ body:has(#record-detail[open]) { overflow: hidden; }
     background: var(--surface);
     overscroll-behavior: contain; scrollbar-width: thin; box-shadow: 0 8px 28px #0005;
 }
+/* iOS restores focus to the parent dialog after Living Cover closes. */
+#record-detail:focus { outline: none; }
 #record-detail::backdrop { background: #07060bbd; backdrop-filter: blur(7px); }
 .detail-top, .detail-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .detail-top {

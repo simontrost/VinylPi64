@@ -19,9 +19,16 @@ test("About renders only notes for the available build and clears them on rechec
         ok:true, state:"available", target_version:"0.7.0", target_commit:"abcd", web_enabled:true,
         release_notes:"## [0.7.0] - 2026-12-21\n### Features\n- Record crates\n- Barcode scanner\n### Bug Fixes\n- <img>\n---\nTested ARM64 commit: abc",
     };
+    let notesRequests = 0;
     vm.runInNewContext(fs.readFileSync(require.resolve("../web/static/js/pages/about.js"), "utf8"), {
         document, setTimeout, clearTimeout, AbortController,
-        fetch:async () => ({ok:true, json:async () => reply}),
+        fetch:async url => {
+            if (url === "/api/update/notes") {
+                notesRequests++;
+                return {ok:true, json:async () => ({ok:true, release_notes:"### Fixes\n- Installed fix"})};
+            }
+            return {ok:true, json:async () => reply};
+        },
     });
     await new Promise(resolve => setImmediate(resolve));
     const notes = ids.aboutReleaseNotes;
@@ -35,9 +42,20 @@ test("About renders only notes for the available build and clears them on rechec
     await ids.aboutUpdateCheck.click();
     assert.equal(notes.hidden, true);
     assert.equal(notes.open, false);
+    assert.equal(notesRequests, 0);
+    const installed = ids.aboutInstalledNotes;
+    installed.open = true;
+    await installed.toggle();
+    assert.equal(ids.aboutInstalledContent.children[1].children[0].textContent, "Installed fix");
+    installed.open = false;
+    await installed.toggle();
+    installed.open = true;
+    await installed.toggle();
+    assert.equal(notesRequests, 1);
     reply.state = "available";
     reply.release_notes = null;
     await ids.aboutUpdateCheck.click();
     assert.equal(notes.hidden, true);
     assert.equal(ids.aboutUpdateOpen.hidden, false);
+    assert.equal(ids.aboutInstalledContent.children[1].children[0].textContent, "Installed fix");
 });

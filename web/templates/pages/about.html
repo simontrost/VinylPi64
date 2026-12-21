@@ -3,11 +3,11 @@
 {% block title %}About – VinylPi64{% endblock %}
 
 {% block page_styles %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/about.css') }}?v=20261221-notes">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/about.css') }}?v=20261221-installed">
 {% endblock %}
 
 {% block page_scripts %}
-    <script src="{{ url_for('static', filename='js/pages/about.js') }}?v=20261221-notes" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/about.js') }}?v=20261221-installed" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -37,10 +37,15 @@
                         <button type="button" class="btn-primary about-update-button" id="aboutUpdateOpen" hidden>Update</button>
                     </div>
                 </div>
-                <details id="aboutReleaseNotes" hidden>
+                <details class="release-notes" id="aboutReleaseNotes" hidden>
                     <summary>What’s new</summary>
-                    <div id="aboutReleaseContent"></div>
+                    <div class="release-body" id="aboutReleaseContent"></div>
                     <a class="about-link" id="aboutReleaseLink" target="_blank" rel="noopener noreferrer">GitHub Release ↗</a>
+                </details>
+                <details class="release-notes" id="aboutInstalledNotes">
+                    <summary>Release notes · {{ version_info.display }}</summary>
+                    <div class="release-body" id="aboutInstalledContent" role="status"></div>
+                    <a class="about-link" href="https://github.com/simontrost/VinylPi64/releases/tag/{{ version_info.display }}" target="_blank" rel="noopener noreferrer">GitHub Release ↗</a>
                 </details>
                 <form id="aboutUpdateForm" class="about-update-form" hidden>
                     <label for="aboutUpdateToken">Update token</label>
