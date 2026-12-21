@@ -13,6 +13,7 @@
 
 - Listening statistics color
 - Show/list whitespace
+- Auto closing of lyrics
 ## [0.6.10] - 2026-12-18
 
 ### Documentation
