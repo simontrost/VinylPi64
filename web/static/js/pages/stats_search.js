@@ -1,4 +1,4 @@
-/* Music library search and source-scoped correction of incorrect play history. */
+/* Listening history controls, search and source-scoped correction of incorrect play history. */
 document.addEventListener("DOMContentLoaded", () => {
     const input = document.getElementById("stats-search-input");
     const results = document.getElementById("stats-search-results");
@@ -18,6 +18,8 @@ document.addEventListener("DOMContentLoaded", () => {
         song: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
     };
     const query = new URLSearchParams(window.location.search);
+    const refreshTimeline = createTimeline();
+    let view = query.get("view") === "explore" ? "explore" : "timeline";
     let kind = kinds.includes(query.get("type")) ? query.get("type") : "all";
     let scope = ["vinyl", "spotify", "combined"].includes(query.get("scope")) ? query.get("scope") : "vinyl";
     let year = /^(19|20)\d{2}$/.test(query.get("year") || "") ? query.get("year") : "all";
@@ -47,7 +49,7 @@ document.addEventListener("DOMContentLoaded", () => {
     input.value = (query.get("q") || "").slice(0, 120);
 
     function updateLocation() {
-        const params = new URLSearchParams({ scope, year });
+        const params = new URLSearchParams({ view, scope, year });
         if (kind !== "all") params.set("type", kind);
         if (input.value.trim()) params.set("q", input.value.trim());
         window.history.replaceState(null, "", `${window.location.pathname}?${params}`);
@@ -55,6 +57,12 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function syncControls() {
+        document.querySelectorAll("[data-history-view]").forEach(button => {
+            const active = button.dataset.historyView === view;
+            button.classList.toggle("active", active);
+            button.setAttribute("aria-pressed", String(active));
+            document.getElementById(button.dataset.historyView).hidden = !active;
+        });
         document.querySelectorAll("[data-search-type]").forEach(button => {
             const active = button.dataset.searchType === kind;
             button.classList.toggle("is-active", active);
@@ -71,7 +79,6 @@ document.addEventListener("DOMContentLoaded", () => {
     function clearResults(message) {
         groups.clear();
         results.replaceChildren();
-        document.getElementById("library-source").hidden = true;
         loaded = 0;
         total = 0;
         more.classList.add("hidden");
@@ -282,13 +289,25 @@ document.addEventListener("DOMContentLoaded", () => {
         type.className = "library-hit-kind";
         type.textContent = hit.kind;
         const title = document.createElement("strong");
-        if (hit.kind === "song" || hit.kind === "album") {
-            const link = document.createElement("a");
-            collectionLink(link, hit, hit.kind === "album");
-            link.textContent = hit.title;
-            title.append(link);
-        } else title.textContent = hit.title;
+        const link = document.createElement("a");
+        const sources = hit.sources || [scope];
+        const vinyl = sources.includes("vinyl");
+        musicLink(link, hit, hit.kind, vinyl ? "vinyl" : "spotify");
+        link.textContent = hit.title;
+        title.append(link);
         copy.append(type, title);
+        if (vinyl && sources.includes("spotify")) {
+            // A merged result can represent plays on both services.
+            const destinations = document.createElement("span");
+            destinations.className = "library-hit-details";
+            const record = link.cloneNode(false);
+            record.textContent = "Collection";
+            const spotify = document.createElement("a");
+            musicLink(spotify, hit, hit.kind, "spotify");
+            spotify.textContent = "Spotify ↗";
+            destinations.append(record, " · ", spotify);
+            copy.append(destinations);
+        }
         const description = hit.kind === "song"
             ? [hit.artist, hit.album].filter(Boolean).join(" · ")
             : hit.kind === "album" ? hit.artist : "";
@@ -298,18 +317,10 @@ document.addEventListener("DOMContentLoaded", () => {
             details.textContent = description;
             copy.append(details);
         }
-        if (hit.in_collection) {
-            document.getElementById("library-source").hidden = false;
-            const collection = document.createElement("span");
-            collection.className = "library-collection";
-            collection.textContent = "In your collection";
-            copy.append(collection);
-        }
         surface.append(copy);
 
         const count = document.createElement("div");
         count.className = "library-hit-count";
-        if (hit.count === 0) count.classList.add("is-zero");
         const number = document.createElement("strong");
         number.textContent = Number(hit.count).toLocaleString();
         const label = document.createElement("span");
@@ -356,7 +367,6 @@ document.addEventListener("DOMContentLoaded", () => {
     async function fetchPage(id, append) {
         if (id !== requestId || controller) return;
         const q = input.value.trim();
-        if (q.length < 2) return;
         const offset = append ? loaded : 0;
         controller = new AbortController();
         more.disabled = true;
@@ -384,10 +394,10 @@ document.addEventListener("DOMContentLoaded", () => {
             }
             // The backend paginates the whole result set, including mixed types.
             loaded += data.items.length;
-            const sourceLabel = scope === "spotify" ? "Spotify" : scope === "combined" ? "Vinyl + Spotify" : "Vinyl + Discogs";
+            const sourceLabel = scope === "spotify" ? "Spotify" : scope === "combined" ? "Vinyl + Spotify" : "Vinyl";
             feedback.textContent = total
                 ? `${total.toLocaleString()} result${total === 1 ? "" : "s"} · ${sourceLabel}${year === "all" ? "" : ` · ${year}`}`
-                : "No matches in your listening history or collection.";
+                : "No matching plays in your listening history.";
             pageStatus.textContent = total ? `Showing ${Math.min(loaded, total).toLocaleString()} of ${total.toLocaleString()} results` : "";
             const hasMore = loaded < total && data.items.length > 0;
             more.classList.toggle("hidden", !hasMore);
@@ -400,7 +410,7 @@ document.addEventListener("DOMContentLoaded", () => {
             }
         } catch (error) {
             if (id !== requestId || error.name === "AbortError") return;
-            console.error("Library search failed:", error);
+            console.error("History search failed:", error);
             const message = append ? "Could not load more results. Try again." : "Search is currently unavailable. Please try again.";
             if (append) pageStatus.textContent = message;
             else feedback.textContent = message;
@@ -420,10 +430,21 @@ document.addEventListener("DOMContentLoaded", () => {
         controller?.abort();
         controller = null;
         updateLocation();
-        const q = input.value.trim();
-        clearResults(q.length < 2 ? "Enter at least 2 characters to search." : "Searching…");
-        if (q.length >= 2) debounce = setTimeout(() => fetchPage(id, false), delay);
+        clearResults("Loading history…");
+        if (view === "explore") debounce = setTimeout(() => fetchPage(id, false), delay);
     }
+
+    function refreshHistory() {
+        syncControls();
+        refreshTimeline(view === "timeline", scope, year);
+        startSearch();
+    }
+
+    document.querySelectorAll("[data-history-view]").forEach(button => button.addEventListener("click", () => {
+        if (view === button.dataset.historyView) return;
+        view = button.dataset.historyView;
+        refreshHistory();
+    }));
 
     if (confirmDialog) {
         deleteCancel?.addEventListener("click", () => confirmDialog.close());
@@ -451,12 +472,11 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll("[data-stats-scope]").forEach(button => button.addEventListener("click", () => {
         if (scope === button.dataset.statsScope) return;
         scope = button.dataset.statsScope;
-        syncControls();
-        startSearch();
+        refreshHistory();
     }));
     yearPicker.addEventListener("change", () => {
         year = yearPicker.value || "all";
-        startSearch();
+        refreshHistory();
     });
 
     fetch("/api/stats/years", { cache: "no-store" })
@@ -471,6 +491,5 @@ document.addEventListener("DOMContentLoaded", () => {
         })
         .catch(error => console.warn("Could not load statistics years:", error));
 
-    syncControls();
-    startSearch();
+    refreshHistory();
 });

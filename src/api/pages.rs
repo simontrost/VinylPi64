@@ -17,6 +17,11 @@ pub(super) async fn page(State(app): State<Arc<App>>, request: Request) -> ApiRe
         .path()
         .trim_start_matches('/')
         .trim_end_matches(".html");
+    if p == "library" {
+        let query = request.uri().query().unwrap_or_default();
+        let target = format!("/recent.html?view=explore&{query}");
+        return Ok(axum::response::Redirect::temporary(&target).into_response());
+    }
     let name = if p.is_empty() || p == "index" {
         "dashboard"
     } else {

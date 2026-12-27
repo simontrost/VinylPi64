@@ -348,18 +348,9 @@ fn delete_source_isolation() {
         db.stats("spotify", None).unwrap()["top_songs"][0]["count"],
         1
     );
-    assert_eq!(
-        search(&db, "bad song", "vinyl", None, "song", 0, 30).unwrap()["items"][0]["in_collection"],
-        true
-    );
-    assert_eq!(
-        search(&db, "bad song", "vinyl", None, "song", 0, 30).unwrap()["items"][0]["count"],
-        0
-    );
-    assert_eq!(
-        search(&db, "bad song", "vinyl", None, "song", 0, 30).unwrap()["items"][0]["delete_entries"],
-        json!([])
-    );
+    let vinyl = search(&db, "bad song", "vinyl", None, "song", 0, 30).unwrap();
+    assert_eq!(vinyl["total"], 0);
+    assert_eq!(vinyl["items"], json!([]));
     let spotify_entries: Vec<DeleteEntry> = serde_json::from_value(search(&db,"bad song","spotify",None,"song",0,30).unwrap()["items"][0]["delete_entries"].clone()).unwrap();
     db.delete_song_history(&spotify_entries).unwrap();
     assert_eq!(db.stats("spotify", None).unwrap()["top_artists"], json!([]));

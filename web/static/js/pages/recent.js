@@ -1,14 +1,10 @@
 /* Source-filtered timeline of genuine, timestamped playback events. */
-document.addEventListener("DOMContentLoaded", () => {
+function createTimeline() {
     const results = document.getElementById("recent-results");
     const status = document.getElementById("recent-status");
     const more = document.getElementById("recent-more");
-    const back = document.getElementById("recent-back");
-    if (!results || !status || !more) return;
-
-    const validScopes = ["vinyl", "spotify", "combined"];
-    const query = new URLSearchParams(location.search);
-    let scope = validScopes.includes(query.get("scope")) ? query.get("scope") : "vinyl";
+    let scope;
+    let year;
     let offset = 0;
     let controller = null;
     let requestId = 0;
@@ -16,16 +12,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const groups = new Map();
     const dayFormatter = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     const timeFormatter = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-
-    function syncScope() {
-        document.querySelectorAll("[data-recent-scope]").forEach(button => {
-            const active = scope === button.dataset.recentScope;
-            button.classList.toggle("active", active);
-            button.setAttribute("aria-pressed", String(active));
-        });
-        back.href = `/stats.html?scope=${encodeURIComponent(scope)}`;
-        history.replaceState(null, "", `/recent.html?scope=${encodeURIComponent(scope)}`);
-    }
 
     function section(date) {
         const day = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
@@ -68,7 +54,7 @@ document.addEventListener("DOMContentLoaded", () => {
         copy.className = "recent-copy";
         const title = document.createElement("a");
         title.className = "recent-title";
-        collectionLink(title, item);
+        musicLink(title, item, "song", item.source);
         title.textContent = item.title || "Unknown title";
         const subtitle = document.createElement("span");
         subtitle.className = "recent-subtitle";
@@ -104,7 +90,7 @@ document.addEventListener("DOMContentLoaded", () => {
         more.disabled = true;
         more.textContent = "Loading…";
         try {
-            const params = new URLSearchParams({ scope, offset: String(offset), limit: String(pageSize) });
+            const params = new URLSearchParams({ scope, year, offset: String(offset), limit: String(pageSize) });
             const response = await fetch(`/api/stats/recent?${params}`, { cache: "no-store", signal: controller.signal });
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const data = await response.json();
@@ -119,7 +105,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 group.count.textContent = `${group.total} song${group.total === 1 ? "" : "s"}`;
             }
             offset += data.items.length;
-            status.textContent = offset ? `${offset} playback${offset === 1 ? "" : "s"} shown` : "No timestamped songs found for this source yet.";
+            status.textContent = offset ? `${offset} playback${offset === 1 ? "" : "s"} shown` : "No timestamped plays for these filters.";
             more.classList.toggle("hidden", !data.has_more);
         } catch (error) {
             if (id !== requestId || error.name === "AbortError") return;
@@ -135,9 +121,10 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    document.querySelectorAll("[data-recent-scope]").forEach(button => button.addEventListener("click", () => {
-        if (scope === button.dataset.recentScope) return;
-        scope = button.dataset.recentScope;
+    more.addEventListener("click", loadMore);
+    return function refreshTimeline(active, source, period) {
+        scope = source;
+        year = period;
         requestId += 1;
         controller?.abort();
         controller = null;
@@ -146,10 +133,6 @@ document.addEventListener("DOMContentLoaded", () => {
         results.replaceChildren();
         more.classList.add("hidden");
         status.textContent = "Loading history…";
-        syncScope();
-        loadMore();
-    }));
-    more.addEventListener("click", loadMore);
-    syncScope();
-    loadMore();
-});
+        if (active) loadMore();
+    };
+}

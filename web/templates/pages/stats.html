@@ -10,8 +10,8 @@
 
 {% block page_scripts %}
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="{{ url_for('static', filename='js/pages/stats.js') }}?v=20261221-links" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/spotify_stats.js') }}?v=20261221-links" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/stats.js') }}?v=20261227-sources" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/spotify_stats.js') }}?v=20261227-sources" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -35,11 +35,8 @@
             </select>
         </label>
         <div class="stats-header-actions">
-            <a id="stats-recent-link" class="stats-library-link" href="/recent.html" aria-label="Recently played songs" title="Recently played songs">
+            <a id="stats-recent-link" class="stats-library-link" href="/recent.html" aria-label="Listening History" title="Listening History">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 3"/></svg>
-            </a>
-            <a id="stats-library-link" class="stats-library-link" href="/library.html" aria-label="Search music library" title="Search music library">
-                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.7 4.7"/></svg>
             </a>
             <a href="/about.html" class="header-logo-link" aria-label="About VinylPi64" title="About VinylPi64"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".9" fill="currentColor" stroke="none"/></svg></a>
         </div>

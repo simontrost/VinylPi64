@@ -28,7 +28,7 @@ function createEmptyItem(message) {
     return item;
 }
 
-function createRankedItem(rank, title, subtitle, countText, metaText = "", record = null, albumOnly = false) {
+function createRankedItem(rank, title, subtitle, countText, metaText = "", record = null, kind = "song") {
     const item = document.createElement("li");
     item.className = "stats-item";
 
@@ -40,8 +40,8 @@ function createRankedItem(rank, title, subtitle, countText, metaText = "", recor
     text.className = "stats-text";
 
     const main = document.createElement(record ? "a" : "div");
-    if (record) collectionLink(main, record, albumOnly);
-    main.className = "stats-main";
+    if (record) musicLink(main, record, kind, vinylPiStatsScope, vinylPiStatsYear);
+    main.classList.add("stats-main");
     main.textContent = title || "Unknown";
     text.appendChild(main);
 
@@ -365,7 +365,7 @@ function renderAlbumCarousel(albums = []) {
     items.forEach((album) => {
         const slide = document.createElement("a");
         slide.className = "album-slide";
-        collectionLink(slide, album, true);
+        musicLink(slide, album, "album", vinylPiStatsScope, vinylPiStatsYear);
 
         const image = document.createElement("img");
         image.src = album.cover_url;
@@ -446,8 +446,6 @@ function updateAlbumCarousel() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-    loadStats();
-
     const shareButton = document.getElementById("stats-share-button");
     const nativeShareButton = document.getElementById("stats-native-share-button");
     const downloadButton = document.getElementById("stats-download-button");

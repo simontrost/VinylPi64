@@ -120,11 +120,7 @@ pub(super) async fn stats_recent(
     State(app): State<Arc<App>>,
     Query(q): Query<HashMap<String, String>>,
 ) -> ApiResult {
-    let scope = q
-        .get("scope")
-        .map(String::as_str)
-        .unwrap_or("vinyl")
-        .to_owned();
+    let (scope, year) = filter(&q)?;
     let offset = q
         .get("offset")
         .map_or(Ok(0), |s| s.parse::<usize>())
@@ -134,9 +130,10 @@ pub(super) async fn stats_recent(
         .map_or(Ok(40), |s| s.parse::<usize>())
         .context("Invalid limit")?;
     let db = app.db.clone();
-    let result = tokio::task::spawn_blocking(move || db.recent_plays(&scope, offset, limit))
-        .await
-        .map_err(anyhow::Error::from)??;
+    let result =
+        tokio::task::spawn_blocking(move || db.recent_plays_for_year(&scope, year, offset, limit))
+            .await
+            .map_err(anyhow::Error::from)??;
     ok(result)
 }
 

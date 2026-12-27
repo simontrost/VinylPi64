@@ -8,6 +8,10 @@ use std::collections::HashMap;
 
 const ALBUM_ROWS: &str = r#"
 SELECT y.source, y.album name, SUM(y.count) count,
+    CASE WHEN y.source='spotify' THEN
+        (SELECT m.value FROM spotify_album_totals a JOIN meta m
+         ON m.key='spotify_album_id:' || json_array(lower(a.artist),lower(a.album))
+         WHERE a.album=y.album) END spotify_id,
     CASE WHEN y.source='vinyl' THEN
         COALESCE(
             (SELECT artist FROM album_covers WHERE lower(album)=lower(y.album) LIMIT 1),
@@ -41,6 +45,7 @@ fn rank_albums(rows: Vec<Value>) -> Vec<Value> {
         name: String,
         artist: String,
         cover_url: Option<String>,
+        spotify_id: Option<String>,
         count: i64,
     }
     let mut by_identity: HashMap<String, Album> = HashMap::new();
@@ -67,9 +72,13 @@ fn rank_albums(rows: Vec<Value>) -> Vec<Value> {
                 name,
                 artist: artist.to_owned(),
                 cover_url: None,
+                spotify_id: None,
                 count: 0,
             });
         entry.count += count;
+        if entry.spotify_id.is_none() {
+            entry.spotify_id = row["spotify_id"].as_str().map(str::to_owned);
+        }
         if entry.cover_url.is_none() {
             entry.cover_url = cover;
         }
@@ -83,6 +92,7 @@ fn rank_albums(rows: Vec<Value>) -> Vec<Value> {
                 "name": a.name,
                 "artist": a.artist,
                 "cover_url": a.cover_url,
+                "spotify_id": a.spotify_id,
                 "count": a.count,
             })
         })
@@ -216,8 +226,8 @@ impl Db {
                     rows(c, sql, params![scope,scope,year,year])
                 }
             };
-            let songs=query("WITH metadata AS(SELECT 'vinyl' source,song_key,cover_url,genre FROM songs UNION ALL SELECT 'spotify',track_id,cover_url,genre FROM spotify_songs) SELECT p.artist,p.title,MAX(p.album) album,MAX(m.cover_url) cover_url,MAX(m.genre) genre,SUM(p.count) count FROM yearly_plays p LEFT JOIN metadata m ON p.source=m.source AND p.song_key=m.song_key WHERE (?='combined' OR p.source=?) AND (? IS NULL OR year=?) GROUP BY lower(p.artist),lower(p.title) ORDER BY count DESC,p.title LIMIT 10")?;
-            let artists=query(&format!("SELECT artist name,SUM(count) count FROM yearly_plays WHERE {filter} GROUP BY lower(artist) ORDER BY count DESC,name LIMIT 10"))?;
+            let songs=query("WITH metadata AS(SELECT 'vinyl' source,song_key,cover_url,genre FROM songs UNION ALL SELECT 'spotify',track_id,cover_url,genre FROM spotify_songs) SELECT p.artist,p.title,MAX(CASE WHEN p.source='spotify' AND length(p.song_key)=22 THEN p.song_key END) spotify_id,MAX(p.album) album,MAX(m.cover_url) cover_url,MAX(m.genre) genre,SUM(p.count) count FROM yearly_plays p LEFT JOIN metadata m ON p.source=m.source AND p.song_key=m.song_key WHERE (?='combined' OR p.source=?) AND (? IS NULL OR year=?) GROUP BY lower(p.artist),lower(p.title) ORDER BY count DESC,p.title LIMIT 10")?;
+            let artists=query(&format!("SELECT p.artist name,MAX(sp.artist_id) spotify_id,SUM(p.count) count FROM yearly_plays p LEFT JOIN spotify_songs sp ON p.source='spotify' AND sp.track_id=p.song_key WHERE {filter} GROUP BY lower(p.artist) ORDER BY count DESC,name LIMIT 10"))?;
             // Preserve per-source album/artist metadata until after we merge
             // edition aliases. Never LIMIT before grouping: a "Meddle" session
             // must be added to existing "Meddle (2016 Remaster)" sessions.

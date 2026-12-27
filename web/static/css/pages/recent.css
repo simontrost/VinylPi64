@@ -1,8 +1,6 @@
-/* Recently Played: concise chronological listing with shared source filters. */
-.recent-layout { width: min(var(--content-max), 100%); max-width: 960px; margin: 0 auto; }
-.recent-intro { padding: 23px; display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; }
-.recent-intro h2 { margin: 6px 0; font-size: 23px; }
-.recent-intro p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+/* Shared listening history toolbar. */
+.recent-intro { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; padding: 16px 0; }
+#explore { margin-top: 16px; }
 .recent-results { display: grid; gap: 18px; }
 .recent-day { overflow: hidden; }
 .recent-day-heading { display: flex; align-items: center; gap: 12px; margin: 0; padding: 17px 22px; font-size: 15px; border-bottom: 1px solid var(--border); }
@@ -22,7 +20,11 @@
 .recent-source--vinyl, .recent-source--spotify { color: var(--muted); border-color: var(--border); }
 .recent-import-note { margin: 16px 4px 28px; color: var(--muted); font-size: 11px; line-height: 1.55; }
 @media (max-width: 620px) {
-    .recent-intro { padding: 18px; }
+    .recent-intro { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+    .recent-intro .library-source-filters { display: contents; }
+    .recent-intro .library-year-picker { grid-area: 1 / 2; }
+    .recent-intro .library-year-picker span { display: none; }
+    .recent-intro .library-source-filters .stats-scope-control { grid-column: 1 / -1; }
     .recent-intro .stats-scope-control { width: 100%; justify-content: space-between; }
     .recent-list { padding: 0 13px; }
     .recent-day-heading { padding: 15px; }

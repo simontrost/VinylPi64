@@ -1,5 +1,4 @@
-//! Read-only search across playback aggregates and the locally cached Discogs collection.
-//! Collection entries have no synthetic play events: an unplayed record stays at zero.
+//! Search recorded playback aggregates, including imported listening history.
 use crate::{
     db::{Db, rows},
     model::{album_identity, canonical_album_name, canonical_title, normalize},
@@ -34,7 +33,8 @@ struct Hit {
     album: String,
     cover_url: Option<String>,
     count: i64,
-    in_collection: bool,
+    sources: Vec<String>,
+    spotify_id: Option<String>,
     delete_entries: Vec<DeleteEntry>,
     #[serde(skip_serializing)]
     album_names: Vec<String>,
@@ -49,9 +49,25 @@ impl Hit {
             album: String::new(),
             cover_url: None,
             count: 0,
-            in_collection: false,
+            sources: Vec::new(),
+            spotify_id: None,
             delete_entries: Vec::new(),
             album_names: Vec::new(),
+        }
+    }
+
+    fn add_source(&mut self, row: &Value, id_field: &str) {
+        let source = field(row, "source");
+        if !self.sources.iter().any(|s| s == source) {
+            self.sources.push(source.to_owned());
+        }
+        let id = field(row, id_field);
+        if source == "spotify"
+            && self.spotify_id.is_none()
+            && id.len() == 22
+            && id.bytes().all(|c| c.is_ascii_alphanumeric())
+        {
+            self.spotify_id = Some(id.to_owned());
         }
     }
 
@@ -65,7 +81,8 @@ impl Hit {
     }
 
     fn matches(&self, term: &str) -> bool {
-        normalize(&self.title).contains(term)
+        term.is_empty()
+            || normalize(&self.title).contains(term)
             || normalize(&self.artist).contains(term)
             || self
                 .album_names
@@ -74,6 +91,9 @@ impl Hit {
     }
 
     fn relevance(&self, term: &str) -> u8 {
+        if term.is_empty() {
+            return 0;
+        }
         let title = normalize(&self.title);
         if title == term {
             0
@@ -122,31 +142,23 @@ pub fn search(
         "invalid_pagination"
     );
     let term = normalize(term.trim());
-    if term.chars().count() < 2 {
-        return Ok(json!({"items":[],"total":0,"offset":offset,"limit":limit}));
-    }
-
-    // Keep the SQLite lock only while reading a consistent snapshot; ranking
-    // a large collection should never block the recognition loop's DB writes.
-    let (releases, tracks, plays, album_plays) = db.with(|c| {
+    let (plays, album_plays) = db.with(|c| {
         let tx = c.transaction()?;
-        let releases = if scope != "spotify" {
-            rows(&tx, "SELECT title,artist,COALESCE(cover_url,thumb_url,'') cover_url FROM discogs_releases", [])?
-        } else { Vec::new() };
-        let tracks = if scope != "spotify" {
-            rows(&tx, "SELECT t.title,t.artist,r.title album,COALESCE(r.cover_url,r.thumb_url,'') cover_url FROM discogs_tracks t JOIN discogs_releases r USING(release_id)", [])?
-        } else { Vec::new() };
         let plays = rows(&tx, r#"
-            SELECT p.source,p.song_key,p.artist,p.title,COALESCE(p.album,'') album,SUM(p.count) count,
+            SELECT p.source,p.song_key,sp.artist_id,p.artist,p.title,COALESCE(p.album,'') album,SUM(p.count) count,
                    MAX(COALESCE(s.cover_url,sp.cover_url,'')) cover_url
             FROM yearly_plays p
             LEFT JOIN songs s ON p.source='vinyl' AND p.song_key=s.song_key
             LEFT JOIN spotify_songs sp ON p.source='spotify' AND p.song_key=sp.track_id
             WHERE (?1='combined' OR p.source=?1) AND (?2 IS NULL OR p.year=?2)
-            GROUP BY p.source,p.song_key
+            GROUP BY p.source,p.song_key HAVING SUM(p.count) > 0
         "#, params![scope, year])?;
         let album_plays = rows(&tx, r#"
             SELECT y.source,y.album,SUM(y.count) count,
+                CASE WHEN y.source='spotify' THEN
+                    (SELECT m.value FROM spotify_album_totals a JOIN meta m
+                     ON m.key='spotify_album_id:' || json_array(lower(a.artist),lower(a.album))
+                     WHERE a.album=y.album) END spotify_id,
                 CASE WHEN y.source='vinyl' THEN COALESCE(
                     (SELECT artist FROM album_covers WHERE lower(album)=lower(y.album) LIMIT 1),
                     (SELECT artist FROM songs WHERE lower(album)=lower(y.album) ORDER BY play_count DESC LIMIT 1), '')
@@ -161,55 +173,15 @@ pub fn search(
                     (SELECT cover_url FROM spotify_songs WHERE lower(album)=lower(y.album) AND cover_url IS NOT NULL LIMIT 1), '') END cover_url
             FROM yearly_albums y
             WHERE (?1='combined' OR y.source=?1) AND (?2 IS NULL OR y.year=?2)
-            GROUP BY y.source,lower(y.album)
+            GROUP BY y.source,lower(y.album) HAVING SUM(y.count) > 0
         "#, params![scope, year])?;
         tx.commit()?;
-        Ok((releases, tracks, plays, album_plays))
+        Ok((plays, album_plays))
     })?;
 
     let mut songs: HashMap<String, Hit> = HashMap::new();
     let mut artists: HashMap<String, Hit> = HashMap::new();
     let mut albums: HashMap<String, Hit> = HashMap::new();
-
-    if scope != "spotify" {
-        // A release exists even when Discogs has no tracklist. Therefore it
-        // can appear as an unplayed album (and its artist can be searched).
-        for r in releases {
-            let (title, artist) = (field(&r, "title"), field(&r, "artist"));
-            let key = album_identity(artist, title);
-            if !key.is_empty() {
-                let hit = albums
-                    .entry(key)
-                    .or_insert_with(|| Hit::new("album", &canonical_album_name(title), artist));
-                hit.in_collection = true;
-                hit.add_album(title);
-                cover(hit, field(&r, "cover_url"));
-            }
-            if !artist.trim().is_empty() {
-                artists
-                    .entry(normalize(artist))
-                    .or_insert_with(|| Hit::new("artist", artist, ""))
-                    .in_collection = true;
-            }
-        }
-        for r in tracks {
-            let (title, artist, album) =
-                (field(&r, "title"), field(&r, "artist"), field(&r, "album"));
-            let key = format!("{}\n{}", normalize(artist), canonical_title(title));
-            let hit = songs
-                .entry(key)
-                .or_insert_with(|| Hit::new("song", title, artist));
-            hit.in_collection = true;
-            hit.add_album(album);
-            cover(hit, field(&r, "cover_url"));
-            if !artist.trim().is_empty() {
-                artists
-                    .entry(normalize(artist))
-                    .or_insert_with(|| Hit::new("artist", artist, ""))
-                    .in_collection = true;
-            }
-        }
-    }
 
     // Use yearly aggregates, not the lifetime counters in songs: a selected
     // year must only count plays from that year, including imported history.
@@ -221,6 +193,7 @@ pub fn search(
             .entry(key)
             .or_insert_with(|| Hit::new("song", title, artist));
         hit.count += count;
+        hit.add_source(&r, "song_key");
         if count > 0 {
             let source = field(&r, "source");
             let song_key = field(&r, "song_key");
@@ -242,6 +215,7 @@ pub fn search(
             .entry(normalize(artist))
             .or_insert_with(|| Hit::new("artist", artist, ""));
         artist_hit.count += count;
+        artist_hit.add_source(&r, "artist_id");
     }
 
     for r in album_plays {
@@ -253,6 +227,7 @@ pub fn search(
         let hit = albums
             .entry(key)
             .or_insert_with(|| Hit::new("album", &canonical_album_name(title), artist));
+        hit.add_source(&r, "spotify_id");
         hit.count += r["count"].as_i64().unwrap_or(0);
         hit.add_album(title);
         cover(hit, field(&r, "cover_url"));
@@ -296,7 +271,7 @@ mod tests {
     use chrono::Datelike;
 
     #[test]
-    fn search_collection_counts() {
+    fn history_excludes_unplayed_collection_entries() {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("collection.sqlite")).unwrap();
         db.with(|c| {
@@ -321,10 +296,10 @@ mod tests {
         let song = &songs["items"][0];
         assert_eq!(song["title"], "Played Song");
         assert_eq!(song["count"], 2);
-        assert_eq!(song["in_collection"], true);
         let unheard = search(&db, "never", "vinyl", None, "song", 0, 40).unwrap();
-        assert_eq!(unheard["items"][0]["count"], 0);
-        assert_eq!(unheard["items"][0]["in_collection"], true);
+        assert_eq!(unheard["total"], 0);
+        let all = search(&db, "", "combined", None, "song", 0, 40).unwrap();
+        assert_eq!(all["total"], 1);
 
         // The Discogs-only entries must not leak into Spotify results.
         assert_eq!(
@@ -337,19 +312,45 @@ mod tests {
         );
 
         let albums = search(&db, "album", "vinyl", None, "album", 0, 40).unwrap();
-        assert_eq!(albums["total"], 2);
-        let list = albums["items"].as_array().unwrap();
-        assert_eq!(
-            list.iter().find(|v| v["title"] == "Blue Album").unwrap()["count"],
-            1
-        );
-        assert_eq!(
-            list.iter().find(|v| v["title"] == "Unheard Album").unwrap()["count"],
-            0
-        );
+        assert_eq!(albums["total"], 1);
+        assert_eq!(albums["items"][0]["title"], "Blue Album");
+        assert_eq!(albums["items"][0]["count"], 1);
         let artist = search(&db, "group", "vinyl", None, "artist", 0, 40).unwrap();
         assert_eq!(artist["items"][0]["count"], 2);
-        assert_eq!(artist["items"][0]["in_collection"], true);
+    }
+
+    #[test]
+    fn playback_links_keep_their_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("links.sqlite")).unwrap();
+        let mut track = Track {
+            artist: "Citycreed".into(),
+            title: "The Barrel Of Her Gun".into(),
+            album: Some("The Barrel Of Her Gun".into()),
+            track_id: Some("T".repeat(22)),
+            artist_id: Some("A".repeat(22)),
+            ..Default::default()
+        };
+        track
+            .extra
+            .insert("spotify_album_id".into(), json!("B".repeat(22)));
+        db.record_play(Mode::Spotify, &track, false).unwrap();
+        db.record_play(Mode::Vinyl, &track, true).unwrap();
+        let stats = db.stats("spotify", None).unwrap();
+        for (kind, id) in [("song", "T"), ("artist", "A"), ("album", "B")] {
+            let key = format!("top_{kind}s");
+            assert_eq!(stats[&key][0]["spotify_id"], id.repeat(22));
+            let hits = search(&db, "", "combined", None, kind, 0, 30).unwrap();
+            let hit = &hits["items"][0];
+            assert_eq!(hit["spotify_id"], id.repeat(22));
+            let sources = hit["sources"].as_array().unwrap();
+            assert!(sources.contains(&json!("spotify")));
+            assert!(sources.contains(&json!("vinyl")));
+        }
+        let recent = db.recent_plays("spotify", 0, 10).unwrap();
+        assert_eq!(recent["items"][0]["spotify_id"], "T".repeat(22));
+        let vinyl = db.recent_plays("vinyl", 0, 10).unwrap();
+        assert!(vinyl["items"][0]["spotify_id"].is_null());
     }
 
     #[test]

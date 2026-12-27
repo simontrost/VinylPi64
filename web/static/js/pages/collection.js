@@ -560,11 +560,12 @@
         results.scrollTop = 0;
     }
 
-    find.addEventListener("click", () => {
-        query.value = "";
+    function openSearch(value = "") {
+        query.value = value;
         showResults();
         search.showModal();
-    });
+    }
+    find.addEventListener("click", () => openSearch());
     query.addEventListener("input", showResults);
     search.addEventListener("keydown", event => {
         if (event.isComposing) return;
@@ -1036,7 +1037,17 @@
         .replace(/[’']/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
     const albumKey = value => matchKey((value || "").replace(/\s*[(\[][^)\]]*(remaster|deluxe|anniversary|expanded)[^)\]]*[)\]]\s*$/i, ""));
     function resolveLink(matches) {
-        if (!["release", "album", "track"].some(key => destination.has(key))) return;
+        if (!["release", "album", "track"].some(key => destination.has(key))) {
+            const artist = destination.get("artist")?.trim();
+            if (!artist) return;
+            if (listMode) {
+                filter.value = artist;
+                renderList();
+            } else {
+                openSearch(artist);
+            }
+            return;
+        }
         setView(true);
         const artistKey = matchKey(destination.get("artist"));
         const album = albumKey(destination.get("album"));
@@ -1117,7 +1128,7 @@
         viewport.scrollLeft = 0;
         track.replaceChildren();
         covers.clear();
-        searchKeys = records.map(record => normalize([record.artist, record.title, record.label, record.catalog_number, record.year, record.country].join(" ")));
+        searchKeys = records.map(record => normalize([record.artist, record.title, record.label, record.catalog_number, record.year, record.country, record.track_titles].join(" ")));
         find.disabled = !records.length;
         setView(listMode);
         message.textContent = records.length ? "" : "No records match this crate and folder.";
@@ -1164,7 +1175,7 @@
         try {
             const request = new URLSearchParams();
             for (const key of ["track", "artist"]) {
-                if (destination.has(key)) request.set(key, destination.get(key));
+                if (destination.has("track") && destination.has(key)) request.set(key, destination.get(key));
             }
             const response = await fetch("/api/discogs/collection" + (request.size ? "?" + request : ""), { cache: "no-store" });
             const data = await response.json();

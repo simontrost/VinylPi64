@@ -117,6 +117,8 @@ async fn record_shelf_reads_cached_collection_and_validates_selection() {
                 "INSERT INTO discogs_releases(release_id,title,artist,cover_url,thumb_url,folder_id)
                  VALUES (9,'First record','Alpha','','https://example.test/cover.jpg',4),
                         (2,'Another record','Zulu',NULL,NULL,NULL);
+                 INSERT INTO discogs_tracks(release_id,track_index,title,artist,normalized_title,normalized_artist)
+                 VALUES (2,1,'Echoes','Zulu','echoes','zulu');
                  INSERT INTO discogs_folders(folder_id,username,name,fetched_at)
                  VALUES (4,'example','Jazz',1);",
             )?;
@@ -126,6 +128,8 @@ async fn record_shelf_reads_cached_collection_and_validates_selection() {
     let (status, data) = get(&server, "/api/discogs/collection").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(data["records"][0]["release_id"], 9);
+    assert_eq!(data["records"][1]["track_titles"], "Echoes");
+    assert_eq!(data["records"][0]["track_titles"], Value::Null);
     assert_eq!(
         data["records"][0]["cover_url"],
         "https://example.test/cover.jpg"
@@ -628,6 +632,11 @@ async fn library_delete() {
 #[tokio::test]
 async fn history_edit() {
     let (_tmp, server) = app().await;
+    assert_eq!(get(&server, "/recent.html").await.0, StatusCode::OK);
+    assert_eq!(
+        get(&server, "/library.html?q=Echoes").await.0,
+        StatusCode::TEMPORARY_REDIRECT
+    );
     let track = Track {
         artist: "Test artist".into(),
         title: "A track".into(),
@@ -642,7 +651,11 @@ async fn history_edit() {
         .db
         .seconds(Mode::Vinyl, Some(&track.key(Mode::Vinyl)), 150., false)
         .unwrap();
-    let (status, recent) = get(&server, "/api/stats/recent?scope=vinyl&limit=2").await;
+    let (_, past) = get(&server, "/api/stats/recent?year=2000").await;
+    assert_eq!(past["items"], serde_json::json!([]));
+    let year = chrono::Local::now().format("%Y").to_string();
+    let url = format!("/api/stats/recent?scope=vinyl&limit=2&year={year}");
+    let (status, recent) = get(&server, &url).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(recent["items"].as_array().unwrap().len(), 2);
     assert_eq!(recent["has_more"], true);

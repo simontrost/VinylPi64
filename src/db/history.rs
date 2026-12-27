@@ -52,8 +52,18 @@ impl Db {
                 tx.execute("INSERT INTO songs(song_key,artist,title,album,cover_url,genre,shazam_track_id,shazam_artist_id,duration_ms,play_count) VALUES(?,?,?,?,?,?,?,?,?,1) ON CONFLICT(song_key) DO UPDATE SET play_count=play_count+1,album=COALESCE(excluded.album,songs.album),cover_url=COALESCE(excluded.cover_url,songs.cover_url),genre=COALESCE(excluded.genre,songs.genre),duration_ms=COALESCE(excluded.duration_ms,songs.duration_ms),updated_at=strftime('%s','now')",params![key,t.artist,t.title,t.album,t.cover_url,t.genre,t.track_id,t.artist_id,t.duration_ms])?;
                 tx.execute("INSERT INTO artist_totals(artist,play_count) VALUES(?,1) ON CONFLICT(artist) DO UPDATE SET play_count=play_count+1",[&t.artist])?;
             } else if mode == Mode::Spotify {
-                tx.execute("INSERT INTO spotify_songs(track_id,artist,title,artist_id,album,cover_url,genre,duration_ms,play_count) VALUES(?,?,?,?,?,?,?,?,1) ON CONFLICT(track_id) DO UPDATE SET play_count=play_count+1,cover_url=COALESCE(excluded.cover_url,spotify_songs.cover_url),genre=COALESCE(excluded.genre,spotify_songs.genre),updated_at=strftime('%s','now')",params![key,t.artist,t.title,t.artist_id,t.album,t.cover_url,t.genre,t.duration_ms])?;
+                tx.execute("INSERT INTO spotify_songs(track_id,artist,title,artist_id,album,cover_url,genre,duration_ms,play_count) VALUES(?,?,?,?,?,?,?,?,1) ON CONFLICT(track_id) DO UPDATE SET play_count=play_count+1,artist_id=COALESCE(excluded.artist_id,spotify_songs.artist_id),cover_url=COALESCE(excluded.cover_url,spotify_songs.cover_url),genre=COALESCE(excluded.genre,spotify_songs.genre),updated_at=strftime('%s','now')",params![key,t.artist,t.title,t.artist_id,t.album,t.cover_url,t.genre,t.duration_ms])?;
                 tx.execute("INSERT INTO spotify_artist_totals(artist,play_count) VALUES(?,1) ON CONFLICT(artist) DO UPDATE SET play_count=play_count+1",[&t.artist])?;
+                // Album IDs are optional metadata. Older installations can still read this database.
+                if let Some(album) = &t.album
+                    && let Some(id) = t.extra.get("spotify_album_id").and_then(Value::as_str)
+                    && id.len() == 22 && id.bytes().all(|c| c.is_ascii_alphanumeric())
+                {
+                    tx.execute(
+                        "INSERT OR REPLACE INTO meta(key,value) VALUES('spotify_album_id:' || json_array(lower(?),lower(?)),?)",
+                        params![t.artist, album, id],
+                    )?;
+                }
                 if let Some(a)=&t.album{tx.execute("INSERT INTO spotify_album_totals(album,artist,cover_url,play_count) VALUES(?,?,?,1) ON CONFLICT(album) DO UPDATE SET play_count=play_count+1,cover_url=COALESCE(excluded.cover_url,spotify_album_totals.cover_url)",params![a,t.artist,t.cover_url])?;}
             }
             if mode == Mode::Vinyl && new_album && let Some(album)=&t.album {
@@ -392,6 +402,16 @@ impl Db {
     /// Paginated real playback events. Imported legacy aggregates without
     /// timestamps cannot be shown here as fabricated dated plays.
     pub fn recent_plays(&self, scope: &str, offset: usize, limit: usize) -> Result<Value> {
+        self.recent_plays_for_year(scope, None, offset, limit)
+    }
+
+    pub(crate) fn recent_plays_for_year(
+        &self,
+        scope: &str,
+        year: Option<i32>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<Value> {
         ensure!(
             ["vinyl", "spotify", "combined"].contains(&scope),
             "invalid_scope"
@@ -404,6 +424,7 @@ impl Db {
         let sql_offset = i64::try_from(offset)?;
         self.with(|c| {
             let mut events = rows(c, "SELECT e.id,e.source,e.occurred_at,e.artist,e.title,e.album,v.release_id,
+                    CASE WHEN e.source='spotify' THEN e.song_key END spotify_id,
                     COALESCE(e.recognition_source, CASE WHEN e.source='vinyl' THEN 'shazam' ELSE 'spotify' END) recognition_source,
                     e.event_type='play' counted_in_stats,
                     COALESCE(CASE WHEN e.source='vinyl' THEN s.cover_url ELSE sp.cover_url END,e.cover_url,'') cover_url
@@ -411,9 +432,11 @@ impl Db {
                 LEFT JOIN vinyl_event_releases v ON v.event_id=e.id
                 LEFT JOIN songs s ON e.source='vinyl' AND e.song_key=s.song_key
                 LEFT JOIN spotify_songs sp ON e.source='spotify' AND e.song_key=sp.track_id
-                WHERE e.event_type IN ('play','prediction') AND (?='combined' OR e.source=?)
+                WHERE e.event_type IN ('play','prediction') AND (?1='combined' OR e.source=?1)
+                  AND (?2 IS NULL OR (e.occurred_at >= unixepoch(?2 || '-01-01', 'utc')
+                       AND e.occurred_at < unixepoch((?2 + 1) || '-01-01', 'utc')))
                 ORDER BY e.occurred_at DESC,e.id DESC LIMIT ? OFFSET ?",
-                params![scope, scope, sql_limit, sql_offset])?;
+                params![scope, year, sql_limit, sql_offset])?;
             let has_more = events.len() > limit;
             events.truncate(limit);
             Ok(json!({"ok":true,"items":events,"offset":offset,"has_more":has_more,

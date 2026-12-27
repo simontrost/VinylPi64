@@ -11,7 +11,7 @@
     <script src="{{ url_for('static', filename='js/pages/random_record.js') }}?v=20261212-shelf" defer></script>
     <script src="/static/js/pages/barcode.js?v=1" defer></script>
     <script src="/static/js/pages/collection_tools.js?v=5" defer></script>
-    <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=20261221-return" defer></script>
+    <script src="{{ url_for('static', filename='js/pages/collection.js') }}?v=20261226-tracks" defer></script>
     {% if live_covers %}<script src="/static/js/pages/live_covers.js?v=6" defer></script>{% endif %}
 {% endblock %}
 
@@ -90,7 +90,7 @@
     </dialog>
     <section id="collection-list" hidden aria-label="Records">
         <div class="list-tools">
-            <input id="list-filter" type="search" placeholder="Artist, album, label or catalog no." aria-label="Filter records">
+            <input id="list-filter" type="search" placeholder="Artist, album, song, label or catalog no." aria-label="Filter records">
             <span id="list-total" role="status"></span>
         </div>
         <button id="clear-match" type="button" hidden>Show all records</button>
@@ -150,7 +150,7 @@
     </dialog>
     <dialog id="shelf-search" aria-label="Search records">
         <form method="dialog">
-            <input id="shelf-query" type="search" placeholder="Artist or album" aria-label="Artist or album" autocomplete="off" autofocus>
+            <input id="shelf-query" type="search" placeholder="Artist, album or song" aria-label="Artist, album or song" autocomplete="off" autofocus>
             <button type="submit" class="record-shelf-close" aria-label="Close search">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
             </button>

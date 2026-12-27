@@ -34,20 +34,15 @@ function updateStatsScopeUI() {
         button.setAttribute("aria-pressed", active ? "true" : "false");
     });
 
-    const libraryLink = document.getElementById("stats-library-link");
-    if (libraryLink) {
-        const params = new URLSearchParams({ scope: vinylPiStatsScope, year: vinylPiStatsYear });
-        libraryLink.href = `/library.html?${params}`;
-    }
-
     const recentLink = document.getElementById("stats-recent-link");
-    if (recentLink) recentLink.href = `/recent.html?scope=${encodeURIComponent(vinylPiStatsScope)}`;
+    if (recentLink) {
+        const params = new URLSearchParams({ scope: vinylPiStatsScope, year: vinylPiStatsYear });
+        recentLink.href = `/recent.html?${params}`;
+        recentLink.title = statsAccountId() ? "Listening History (all accounts)" : "Listening History";
+    }
 
     const picker = document.getElementById("stats-account-select");
     document.getElementById("stats-account-picker")?.classList.toggle("hidden", vinylPiStatsScope === "vinyl" || !picker || picker.options.length < 2);
-    // Library/history are global views and do not inherit an individual filter.
-    if (libraryLink) libraryLink.title = statsAccountId() ? "Search music library (all accounts)" : "Search music library";
-    if (recentLink) recentLink.title = statsAccountId() ? "Recently played songs (all accounts)" : "Recently played songs";
     const copy = statsScopeCopy(vinylPiStatsScope);
     const overview = document.getElementById("stats-overview-label");
     if (overview) overview.textContent = (copy.label || "Listening overview") + (statsAccountId() ? ` · ${picker?.selectedOptions[0]?.textContent || "Account"}` : "");
@@ -185,7 +180,10 @@ function renderStats(data = {}) {
         setupExpandableList(
             artistsList,
             artists,
-            (artist, index) => createRankedItem(index + 1, artist.name, "", formatCount(artist.count, "play")),
+            (artist, index) => createRankedItem(
+                index + 1, artist.name, "", formatCount(artist.count, "play"),
+                "", artist.name ? artist : null, "artist",
+            ),
             "No artists recorded yet.",
         );
     }
@@ -198,7 +196,7 @@ function renderStats(data = {}) {
                 index + 1,
                 album.name,
                 album.artist || "",
-                formatCount(album.count, albumUnit), "", album, true,
+                formatCount(album.count, albumUnit), "", album, "album",
             ),
             "No albums recorded yet.",
         );
@@ -253,10 +251,10 @@ async function loadStats() {
 };
 
 document.addEventListener("DOMContentLoaded", () => {
-    // Preserve the library page's source/period when returning to Statistics.
-    const fromLibrary = new URLSearchParams(window.location.search);
-    const initialScope = fromLibrary.get("scope");
-    const initialYear = fromLibrary.get("year");
+    // Preserve the history page's source/period when returning to Statistics.
+    const fromHistory = new URLSearchParams(window.location.search);
+    const initialScope = fromHistory.get("scope");
+    const initialYear = fromHistory.get("year");
     if (["vinyl", "spotify", "combined"].includes(initialScope)) vinylPiStatsScope = initialScope;
     if (initialYear === "all" || /^\d{4}$/.test(initialYear || "")) {
         vinylPiStatsYear = initialYear;
@@ -297,5 +295,6 @@ document.addEventListener("DOMContentLoaded", () => {
                 updateStatsScopeUI();
             }).catch(error => console.warn("Could not load Spotify accounts:", error));
     }
-    updateStatsScopeUI();
+    // Load only after restoring the source and period from the history link.
+    loadStats();
 });

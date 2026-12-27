@@ -1,3 +1,10 @@
+## [0.7.5] - 2026-12-21
+
+### Bug Fixes
+
+- Glowing outline of record window after showing living color on mobile
+- Release notes available after update
+- Order of desktop navigation
 ## [0.7.4] - 2026-12-21
 
 ### Bug Fixes
