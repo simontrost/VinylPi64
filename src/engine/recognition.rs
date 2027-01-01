@@ -50,7 +50,10 @@ impl Capture<'_> {
         tokio::time::sleep_until(next).await;
         if mode == Mode::Spotify {
             return Ok(Observation::Spotify(s.spotify.current().await?));
-        };
+        }
+        if mode == Mode::Alexa {
+            return Ok(Observation::Alexa(s.alexa.current(&cfg.alexa).await?));
+        }
         if mode == Mode::Off
             && (!cfg.behavior.vinyl_auto_wake_enabled || !cfg!(target_os = "linux"))
         {

@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 use crate::audio::analysis::Snapshot;
+mod alexa;
 mod matched;
 mod missed;
 mod predictions;
@@ -116,6 +117,8 @@ impl LoopState {
         self.next = tokio::time::Instant::now()
             + Duration::from_secs_f64(if mode == Mode::Spotify {
                 cfg.spotify.poll_seconds
+            } else if mode == Mode::Alexa {
+                cfg.alexa.poll_seconds
             } else if mode == Mode::Off {
                 0.02
             } else {
@@ -126,6 +129,11 @@ impl LoopState {
             Err(e) => return self.input_error(&ctx, scheduled_capture, e),
             Ok(value) => value,
         };
+        if let Observation::Alexa(track) = observation {
+            self.handle_alexa(&ctx, track);
+            return;
+        }
+
         let s = ctx.services;
         if self.retry.unavailable > 1 && mode == Mode::Vinyl {
             s.db.log("INFO", "Vinyl USB audio capture recovered");
@@ -138,6 +146,7 @@ impl LoopState {
             Observation::Level(level) => return self.wake_on_audio(&ctx, level).await,
             Observation::Vinyl { track, timing } => (track, timing.started, timing.seconds),
             Observation::Spotify(track) => (track, scheduled_capture, ctx.seconds),
+            Observation::Alexa(_) => unreachable!("Alexa handled separately"),
             Observation::Inactive => (None, scheduled_capture, ctx.seconds),
         };
         match track {
@@ -189,6 +198,18 @@ impl LoopState {
             cfg,
             ..
         } = *ctx;
+        if mode == Mode::Alexa {
+            self.next = tokio::time::Instant::now() + Duration::from_secs(10);
+            let mut status = ctx.engine.status.borrow().clone();
+            status["source"] = json!("alexa");
+            status["is_playing"] = json!(false);
+            status["error"] = json!(format!("Home Assistant unavailable: {e}"));
+            status["updated_at"] = json!(chrono::Utc::now().timestamp_millis());
+            ctx.engine.status.send_replace(status);
+            s.display.show(Content::Fallback(false));
+            self.display_fallback = true;
+            return;
+        }
         self.miss.first_failed_capture = None;
         if mode != Mode::Off && self.miss.fallback_since.is_none() {
             self.miss.fallback_since = Some(scheduled_capture);

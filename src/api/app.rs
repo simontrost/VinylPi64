@@ -8,6 +8,7 @@ use crate::{
     model::Mode,
     net,
     spotify::Spotify,
+    integrations::alexa::Alexa,
 };
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
@@ -24,6 +25,7 @@ pub struct App {
     pub engine: Arc<Engine>,
     pub display: Arc<Display>,
     pub spotify: Arc<Spotify>,
+    pub alexa: Arc<Alexa>,
     pub discogs: Arc<Discogs>,
     pub metadata: Arc<Metadata>,
     pub cancel: CancellationToken,
@@ -36,6 +38,7 @@ impl App {
         let config = Arc::new(ConfigStore::open(data.join("config.json"))?);
         let db = Db::open(&data.join("vinylpi.db"))?;
         let spotify = Arc::new(Spotify::new(client.clone(), db.clone()));
+        let alexa = Arc::new(Alexa::new(client.clone()));
         let discogs = Arc::new(Discogs::new(client.clone(), db.clone()));
         let metadata = Arc::new(Metadata::new(client.clone(), db.clone()));
         let pixoo = Arc::new(Pixoo::new(client.clone(), config.clone()));
@@ -83,6 +86,7 @@ impl App {
             engine,
             display,
             spotify,
+            alexa,
             discogs,
             metadata,
             cancel,
@@ -96,6 +100,7 @@ impl App {
                 db: app.db.clone(),
                 display: app.display.clone(),
                 spotify: app.spotify.clone(),
+                alexa: app.alexa.clone(),
                 discogs: app.discogs.clone(),
                 metadata: app.metadata.clone(),
                 client,
@@ -138,7 +143,7 @@ impl App {
             json!({"ok":false,"configured":false,"connected":false})
         });
         Ok(
-            json!({"ok":true,"mode":mode,"vinyl_running":mode==Mode::Vinyl,"spotify_running":mode==Mode::Spotify,"spotify":spotify}),
+            json!({"ok":true,"mode":mode,"vinyl_running":mode==Mode::Vinyl,"spotify_running":mode==Mode::Spotify,"alexa_running":mode==Mode::Alexa,"spotify":spotify}),
         )
     }
 }

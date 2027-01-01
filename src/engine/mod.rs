@@ -20,6 +20,7 @@ use crate::{
     metadata::Metadata,
     model::{Mode, Track},
     spotify::Spotify,
+    integrations::alexa::Alexa,
 };
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -35,6 +36,7 @@ enum Observation {
     Inactive,
     Level(f64),
     Spotify(Option<Track>),
+    Alexa(Option<Track>),
     Vinyl {
         track: Option<Track>,
         timing: recognition::CaptureTiming,
@@ -83,6 +85,7 @@ pub struct Services {
     pub db: Db,
     pub display: Arc<Display>,
     pub spotify: Arc<Spotify>,
+    pub alexa: Arc<Alexa>,
     pub discogs: Arc<Discogs>,
     pub metadata: Arc<Metadata>,
     pub client: reqwest::Client,
@@ -220,7 +223,7 @@ impl Engine {
             }
             self.status.send_replace(status);
         } else {
-            self.status.send_replace(json!({"source":mode,"artist":"","title":match mode{Mode::Off=>"Recognition off",Mode::Vinyl=>"Waiting for vinyl…",Mode::Spotify=>"Waiting for Spotify…"},"is_playing":false,"updated_at":chrono::Utc::now().timestamp_millis(),"bg_color":[0,0,0]}));
+            self.status.send_replace(json!({"source":mode,"artist":"","title":match mode{Mode::Off=>"Recognition off",Mode::Vinyl=>"Waiting for vinyl…",Mode::Spotify=>"Waiting for Spotify…",Mode::Alexa=>"Waiting for Alexa…"},"is_playing":false,"updated_at":chrono::Utc::now().timestamp_millis(),"bg_color":[0,0,0]}));
         }
     }
     async fn change(&self, mode: Mode, s: &Services) -> Result<()> {
@@ -236,14 +239,27 @@ impl Engine {
             // outage must not prevent choosing the source or showing its last
             // cached song. The polling loop handles network failures/retries.
         }
+        if mode == Mode::Alexa {
+            let cfg = s.config.get();
+            ensure!(cfg.alexa.enabled, "Enable Alexa in Settings first");
+            ensure!(
+                std::env::var("VINYLPI_HA_TOKEN")
+                    .is_ok_and(|v| !v.trim().is_empty()),
+                "Configure VINYLPI_HA_TOKEN before selecting Alexa"
+            );
+        }
         if mode == Mode::Vinyl {
             audio::devices()?;
         }
         let cfg = s.config.get();
         let old = self.get_mode();
-        let remembered = s.db.last_status(mode)?;
+        let remembered = if mode == Mode::Alexa {
+            None
+        } else {
+            s.db.last_status(mode)?
+        };
         self.mode.send_replace(mode);
-        self.waiting(mode, remembered.clone());
+        self.waiting(mode, remembered);
         // The dashboard may show the last recognized track while waiting.
         // On the physical Pixoo, immediately replace any old album art or
         // standby GIF with the normal fallback image when Vinyl or Spotify
@@ -509,7 +525,10 @@ impl Engine {
                         }
                     };
                     if result.is_ok() && changed {
-                        let resume = match PlaybackResume::from_db(&s.db, target) {
+                        let resume = if target == Mode::Alexa {
+                            None
+                        } else {
+                            match PlaybackResume::from_db(&s.db, target) {
                             Ok(guard) => guard,
                             Err(e) => {
                                 s.db.log(
@@ -518,6 +537,7 @@ impl Engine {
                                 );
                                 None
                             }
+                        }
                         };
                         state.reset_session(resume);
                         state.manual = target == Mode::Vinyl;

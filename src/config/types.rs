@@ -206,12 +206,21 @@ pub struct Homeassistant {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Alexa {
+    pub enabled: bool,
+    pub base_url: String,
+    pub poll_seconds: f64,
+    pub entities: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     pub audio: Audio,
     pub image: Image,
     pub divoom: Divoom,
     pub shazam: Shazam,
     pub spotify: Spotify,
+    pub alexa: Alexa,
     pub discogs: Discogs,
     pub debug: Debug,
     pub fallback: Fallback,

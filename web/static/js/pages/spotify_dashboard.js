@@ -100,7 +100,7 @@ function renderSpotifyConnection(spotify = {}) {
 
 function updateSourceUI(data = {}) {
     vinylPiLastSourceData = data;
-    vinylPiSourceMode = ["off", "vinyl", "spotify"].includes(data.mode) ? data.mode : "off";
+    vinylPiSourceMode = ["off", "vinyl", "spotify", "alexa"].includes(data.mode) ? data.mode : "off";
     try {
         document.dispatchEvent(new CustomEvent("vinylpi:source-change", { detail: { mode: vinylPiSourceMode } }));
     } catch (error) {
@@ -129,7 +129,7 @@ function updateSourceUI(data = {}) {
     }
 
     const infoLabel = document.querySelector(".track-info-label");
-    if (infoLabel) infoLabel.textContent = vinylPiSourceMode === "spotify" ? "Spotify Info" : "Shazam Info";
+    if (infoLabel) infoLabel.textContent = vinylPiSourceMode === "spotify" ? "Spotify Info" : vinylPiSourceMode === "alexa" ? "Alexa Info" : "Shazam Info";
 
     const actions = document.querySelector(".song-actions");
     actions?.classList.toggle("hidden", vinylPiSourceMode === "off");
@@ -301,7 +301,7 @@ document.addEventListener("visibilitychange", () => {
 document.addEventListener("vinylpi:visible-status", (event) => {
     if (vinylPiSourceChanging) return;
     const mode = event.detail?.mode;
-    if (!["off", "vinyl", "spotify"].includes(mode) || mode === vinylPiSourceMode) return;
+    if (!["off", "vinyl", "spotify", "alexa"].includes(mode) || mode === vinylPiSourceMode) return;
     vinylPiSourceMode = mode;
     document.querySelectorAll("[data-source-mode]").forEach((button) => {
         const active = button.dataset.sourceMode === mode;

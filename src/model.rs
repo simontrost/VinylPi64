@@ -11,6 +11,7 @@ pub enum Mode {
     Off,
     Vinyl,
     Spotify,
+    Alexa,
 }
 impl Mode {
     pub fn as_str(self) -> &'static str {
@@ -18,6 +19,7 @@ impl Mode {
             Self::Off => "off",
             Self::Vinyl => "vinyl",
             Self::Spotify => "spotify",
+            Self::Alexa => "alexa",
         }
     }
 }

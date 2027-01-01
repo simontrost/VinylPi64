@@ -465,6 +465,7 @@ async fn replay_vinyl_confirmation_dropout_and_spotify_pause() -> Result<()> {
         db: db.clone(),
         display: Arc::new(display),
         spotify: Arc::new(Spotify::new(client.clone(), db.clone())),
+        alexa: Arc::new(crate::integrations::alexa::Alexa::new(client.clone())),
         discogs: Arc::new(Discogs::new(client.clone(), db.clone())),
         metadata: Arc::new(Metadata::new(client.clone(), db.clone())),
         client,
@@ -568,6 +569,83 @@ async fn replay_vinyl_confirmation_dropout_and_spotify_pause() -> Result<()> {
         cfg.spotify.poll_seconds * 1000.
     );
     assert_eq!(plays(), 2);
+    Ok(())
+}
+
+
+#[tokio::test]
+async fn alexa_display_only_does_not_record_history() -> Result<()> {
+    use crate::display::Pixoo;
+    use observation::{LoopState, ObservationContext};
+
+    let temp = tempfile::tempdir()?;
+    let config = Arc::new(ConfigStore::open(temp.path().join("config.json"))?);
+    let db = Db::open(&temp.path().join("test.db"))?;
+    let client = crate::net::client()?;
+
+    let (display, display_rx) =
+        Display::new(Arc::new(Pixoo::new(client.clone(), config.clone())));
+
+    let services = Services {
+        config,
+        db: db.clone(),
+        display: Arc::new(display),
+        spotify: Arc::new(Spotify::new(client.clone(), db.clone())),
+        alexa: Arc::new(crate::integrations::alexa::Alexa::new(client.clone())),
+        discogs: Arc::new(Discogs::new(client.clone(), db.clone())),
+        metadata: Arc::new(Metadata::new(client.clone(), db.clone())),
+        client,
+    };
+
+    let (engine, _commands) = Engine::new();
+    let cfg = Config::default();
+
+    let context = || ObservationContext {
+        engine: &engine,
+        mode: Mode::Alexa,
+        cfg: &cfg,
+        services: &services,
+        audio: &engine.audio_service,
+        seconds: 5.,
+        calibrating: false,
+    };
+
+    let mut state = LoopState::default();
+    let song = track("The Clansman");
+
+    state.handle_observation(
+        context(),
+        Ok(Observation::Alexa(Some(song.clone()))),
+    ).await;
+
+    assert_eq!(engine.status.borrow()["source"], "alexa");
+    assert_eq!(engine.status.borrow()["title"], "The Clansman");
+    assert_eq!(engine.status.borrow()["is_playing"], true);
+
+    let first_revision = display_rx.borrow().0;
+
+    state.handle_observation(
+        context(),
+        Ok(Observation::Alexa(Some(song))),
+    ).await;
+
+    assert_eq!(display_rx.borrow().0, first_revision);
+
+    state.handle_observation(
+        context(),
+        Ok(Observation::Alexa(None)),
+    ).await;
+
+    assert_eq!(engine.status.borrow()["is_playing"], false);
+    assert!(state.display_fallback);
+
+    let plays = db.query(
+        "SELECT COUNT(*) AS n FROM playback_events WHERE event_type='play'",
+        [],
+    )?;
+
+    assert_eq!(plays[0]["n"], 0);
+
     Ok(())
 }
 
