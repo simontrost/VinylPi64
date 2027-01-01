@@ -20,6 +20,7 @@ impl ConfirmationCheckpoint {
             Mode::Vinyl => "recognition_checkpoint_vinyl_v1",
             Mode::Spotify => "recognition_checkpoint_spotify_v1",
             Mode::Off => "recognition_checkpoint_off_v1",
+            Mode::Alexa => "recognition_checkpoint_alexa_v1",
         }
     }
     fn storage_key(db: &Db, mode: Mode) -> Result<String> {

@@ -235,6 +235,24 @@ impl Config {
                 "Invalid Home Assistant URL"
             );
         }
+        range("Alexa polling", self.alexa.poll_seconds, 2., 60.)?;
+
+        if self.alexa.enabled {
+            let u = url::Url::parse(&self.alexa.base_url)?;
+            ensure!(
+                ["http", "https"].contains(&u.scheme())
+                    && u.host_str().is_some()
+                    && u.username().is_empty()
+                    && u.password().is_none(),
+                "Invalid Alexa Home Assistant URL"
+            );
+            ensure!(
+                !self.alexa.entities.is_empty()
+                    && self.alexa.entities.iter().all(|e| e.starts_with("media_player.")),
+                "Alexa requires at least one valid media_player entity"
+            );
+        }
+
         Ok(())
     }
     pub fn public(&self) -> Value {

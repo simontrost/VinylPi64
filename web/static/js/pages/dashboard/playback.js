@@ -22,7 +22,7 @@ function makePlaybackAnchor(status, now = performance.now()) {
     const vinyl = status.source === "vinyl";
     if (vinyl && !isActiveVinyl(status)) return null;
     const knownDuration = validPlaybackNumber(status.duration_ms) && status.duration_ms > 0;
-    if ((!vinyl && status.source !== "spotify") || status.restored || (!vinyl && status.error)
+    if ((!vinyl && !["spotify", "alexa"].includes(status.source)) || status.restored || (!vinyl && status.error)
         || !validPlaybackNumber(status.progress_ms)
         || (!vinyl && !knownDuration)
         || !validPlaybackNumber(status.playback_observed_at)

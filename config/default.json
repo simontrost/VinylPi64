@@ -1,7 +1,7 @@
 {
   "audio": {
-    "device_name_contains": "",
-    "sample_seconds": 4,
+    "device_name_contains": "plughw:CARD=CODEC,DEV=0",
+    "sample_seconds": 12,
     "sample_rate": 44100,
     "channels": 1,
     "recognition_mode": "sampling",
@@ -132,5 +132,13 @@
     "use_ha": true,
     "base_url": "",
     "webhook_id": "vinylpi_cover_color"
+  },
+  "alexa": {
+    "enabled": false,
+    "base_url": "http://localhost:8123",
+    "poll_seconds": 5,
+    "entities": [
+      "media_player.study"
+    ]
   }
 }
